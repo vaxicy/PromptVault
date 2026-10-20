@@ -731,6 +731,37 @@ if (typeof window.PromptVaultStorage === 'undefined') {
   }
 
   /**
+   * Reorder the keywords of one variable (drag-and-drop).
+   * Returns { ok, reason, presets } — reason: invalid | missing | mismatch
+   */
+  async function reorderVariablePresets(promptId, name, orderedValues) {
+    const key = String(name == null ? '' : name).trim();
+    const context = await presetContext(promptId);
+    if (!context) return { ok: false, reason: 'missing', presets: {} };
+
+    const { presets } = context;
+    const current = (presets[key] || []).slice();
+    if (!key) return { ok: false, reason: 'invalid', presets };
+    if (!Array.isArray(orderedValues)) return { ok: false, reason: 'invalid', presets };
+
+    // Keep only values we still know about, in the order the user dropped them…
+    const next = [];
+    orderedValues.forEach(value => {
+      const text = String(value == null ? '' : value).trim();
+      if (current.includes(text) && !next.includes(text)) next.push(text);
+    });
+    // …then append anything the caller missed, so a stale UI can never lose keywords.
+    current.forEach(value => {
+      if (!next.includes(value)) next.push(value);
+    });
+    if (next.length !== current.length) return { ok: false, reason: 'mismatch', presets };
+
+    presets[key] = next;
+    await savePromptPresets(promptId, presets);
+    return { ok: true, reason: '', presets };
+  }
+
+  /**
    * Remove a keyword; the variable key is dropped with its last keyword.
    * The (possibly empty) map is still written, so the legacy fallback ends here
    * and deleted keywords do not come back.
@@ -950,6 +981,7 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     addVariablePreset,
     updateVariablePreset,
     removeVariablePreset,
+    reorderVariablePresets,
     generateId,
     getRecentUsage,
     addRecentUsage,

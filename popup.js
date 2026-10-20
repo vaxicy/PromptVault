@@ -1227,7 +1227,7 @@
         const active = activeKeyword.get(name);
 
         group.list.innerHTML = keywordsOf(name).map(keyword => `
-          <span class="variable-preset${keyword === active ? ' is-active' : ''}" data-value="${escapeAttr(keyword)}">
+          <span class="variable-preset${keyword === active ? ' is-active' : ''}" data-value="${escapeAttr(keyword)}" draggable="true">
             <button type="button" class="variable-preset-chip pv-tip" data-value="${escapeAttr(keyword)}"
                     data-tip="${escapeAttr(i18n.t('variable_preset_fill'))}">${escapeHtml(keyword)}</button>
             <button type="button" class="variable-preset-update pv-tip" data-value="${escapeAttr(keyword)}"
@@ -1271,7 +1271,14 @@
         missing: 'toast_preset_missing'
       }[reason] || 'toast_preset_failed');
 
+      // Drag state for reordering keywords. `dragState.drop` remembers where the
+      // chip would land, so the drop handler doesn't have to re-hit-test.
+      let dragState = null;
+      let dragEndedAt = 0;
+
       form.onclick = async (e) => {
+        // A drag ends with a click in some browsers — don't fill the input then.
+        if (Date.now() - dragEndedAt < 250) return;
         const chip = e.target.closest('.variable-preset-chip');
         const updateBtn = e.target.closest('.variable-preset-update');
         const delBtn = e.target.closest('.variable-preset-del');
@@ -1338,6 +1345,98 @@
         if (groupEl) syncPresets(groupEl.dataset.variableName);
       };
 
+      // ---- drag a keyword chip to reorder it ----------------------------
+      const clearDropMarks = () => {
+        form.querySelectorAll('.variable-preset.is-drop-before, .variable-preset.is-drop-after')
+          .forEach(el => el.classList.remove('is-drop-before', 'is-drop-after'));
+      };
+
+      const endDrag = () => {
+        dragState = null;
+        form.classList.remove('is-reordering');
+        clearDropMarks();
+        form.querySelectorAll('.is-dragging').forEach(el => el.classList.remove('is-dragging'));
+        dragEndedAt = Date.now();
+      };
+
+      form.ondragstart = (e) => {
+        const chipWrap = e.target.closest('.variable-preset');
+        const groupEl = e.target.closest('.variable-group');
+        if (!chipWrap || !groupEl) return;
+        dragState = { name: groupEl.dataset.variableName, value: chipWrap.dataset.value, drop: null };
+        chipWrap.classList.add('is-dragging');
+        form.classList.add('is-reordering');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          // Firefox refuses to start a drag without a payload
+          e.dataTransfer.setData('text/plain', chipWrap.dataset.value);
+        }
+      };
+
+      form.ondragover = (e) => {
+        if (!dragState) return;
+        const groupEl = e.target.closest('.variable-group');
+        if (!groupEl || groupEl.dataset.variableName !== dragState.name) return;
+        e.preventDefault();   // makes the row a valid drop target
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+
+        const target = e.target.closest('.variable-preset');
+        clearDropMarks();
+        if (target) {
+          const rect = target.getBoundingClientRect();
+          const after = e.clientX > (rect.left + rect.width / 2);
+          target.classList.add(after ? 'is-drop-after' : 'is-drop-before');
+          dragState.drop = { value: target.dataset.value, after };
+        } else {
+          // over the add button / empty space: drop at the end of the row
+          dragState.drop = { value: null, after: true };
+        }
+      };
+
+      form.ondragleave = (e) => {
+        const groupEl = e.target.closest('.variable-group');
+        if (!groupEl) return;
+        if (!groupEl.contains(e.relatedTarget)) clearDropMarks();
+      };
+
+      form.ondrop = async (e) => {
+        if (!dragState) return;
+        const groupEl = e.target.closest('.variable-group');
+        if (!groupEl || groupEl.dataset.variableName !== dragState.name) return;
+        e.preventDefault();
+
+        const name = dragState.name;
+        const moved = dragState.value;
+        const drop = dragState.drop || { value: null, after: true };
+        const before = keywordsOf(name).slice();
+        const from = before.indexOf(moved);
+
+        endDrag();
+        if (from === -1) return;
+
+        const order = before.slice();
+        order.splice(from, 1);
+        let insertAt = order.length;
+        if (drop.value) {
+          const targetIndex = order.indexOf(drop.value);
+          if (targetIndex !== -1) insertAt = drop.after ? targetIndex + 1 : targetIndex;
+        }
+        order.splice(insertAt, 0, moved);
+
+        // Nothing actually moved — skip the write and the re-render
+        if (order.join('\u0000') === before.join('\u0000')) return;
+
+        const result = await Storage.reorderVariablePresets(promptId, name, order);
+        if (result.ok) {
+          keywordsByName[name] = result.presets[name] || [];
+        } else {
+          showToast(i18n.t(presetReasonToast(result.reason)), 'error');
+        }
+        renderPresets(name);
+      };
+
+      form.ondragend = () => endDrag();
+
       const collect = () => {
         const values = {};
         form.querySelectorAll('.variable-input').forEach(input => {
@@ -1350,6 +1449,12 @@
         okBtn.onclick = null;
         form.onclick = null;
         form.oninput = null;
+        form.ondragstart = null;
+        form.ondragover = null;
+        form.ondragleave = null;
+        form.ondrop = null;
+        form.ondragend = null;
+        form.classList.remove('is-reordering');
         modal.removeEventListener('keydown', onKeydown);
       };
 

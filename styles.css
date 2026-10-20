@@ -975,6 +975,7 @@ body {
 }
 
 .variable-preset {
+  position: relative;
   display: inline-flex;
   align-items: stretch;
   overflow: hidden;
@@ -982,6 +983,26 @@ body {
   border-radius: 12px;
   background: rgba(128, 128, 128, 0.1);
   transition: var(--transition);
+}
+
+/* Drag a chip to reorder the keywords of that variable */
+.variable-preset.is-dragging {
+  opacity: 0.4;
+}
+
+/* Drop marker: a flat box-shadow bar, because the chip clips its own ::before */
+.variable-preset.is-drop-before {
+  box-shadow: -3px 0 0 0 var(--accent-primary);
+}
+
+.variable-preset.is-drop-after {
+  box-shadow: 3px 0 0 0 var(--accent-primary);
+}
+
+/* No hover bubbles while dragging — they would be baked into the drag image */
+.is-reordering .pv-tip::after,
+.is-reordering .pv-tip::before {
+  display: none;
 }
 
 .variable-preset:hover {
@@ -1011,6 +1032,14 @@ body {
 .variable-preset.is-active .variable-preset-chip {
   color: var(--accent-primary);
   font-weight: 600;
+}
+
+.variable-preset-chip {
+  cursor: grab;
+}
+
+.variable-preset-chip:active {
+  cursor: grabbing;
 }
 
 /* Custom tooltip — replaces the native title="" bubble, which cannot be styled
