@@ -3311,6 +3311,19 @@ select.pv-select-native {
 }
 
 /* Series playback */
+/* Footer holds two groups: actions on this step (copy / insert) and paging
+   (back / next), so the user can tell doing from moving. */
+.series-play-footer {
+  justify-content: space-between;
+}
+
+.series-play-actions,
+.series-play-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .series-play-progress {
   margin-bottom: 6px;
   font-size: 11px;

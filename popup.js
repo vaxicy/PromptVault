@@ -418,12 +418,8 @@
       }
     });
 
-    document.getElementById('btn-series-insert')?.addEventListener('click', async () => {
-      if (!seriesPlay) return;
-      if (seriesPlay.inserted) advanceSeriesPlay();
-      else await insertSeriesStep();
-    });
-    document.getElementById('btn-series-skip')?.addEventListener('click', () => advanceSeriesPlay());
+    document.getElementById('btn-series-insert')?.addEventListener('click', () => insertSeriesStep());
+    document.getElementById('btn-series-next')?.addEventListener('click', () => advanceSeriesPlay());
     document.getElementById('btn-series-copy')?.addEventListener('click', async () => {
       if (!seriesPlay) return;
       const prompt = seriesPlay.steps[seriesPlay.index];
@@ -3635,11 +3631,15 @@
       seriesPlay.inserted ? i18n.t('series_play_note_inserted') : '';
 
     document.getElementById('btn-series-prev').disabled = index === 0;
-    document.getElementById('btn-series-skip').textContent =
-      isLast ? i18n.t('series_play_done') : i18n.t('series_play_skip');
-    document.getElementById('btn-series-insert').textContent = seriesPlay.inserted
-      ? (isLast ? i18n.t('series_play_done') : i18n.t('series_play_next'))
-      : i18n.t('series_play_insert');
+
+    // Navigation is its own button; the last step turns it into "完成"
+    document.getElementById('btn-series-next').textContent =
+      isLast ? i18n.t('series_play_done') : i18n.t('series_play_next');
+
+    // 插入 never changes label — it is disabled once this step was inserted so
+    // the same prompt cannot be sent twice by accident.
+    const insertBtn = document.getElementById('btn-series-insert');
+    insertBtn.disabled = seriesPlay.inserted;
   }
 
   function advanceSeriesPlay() {
