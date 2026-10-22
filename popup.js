@@ -7,6 +7,9 @@
 
   // State
   let currentTab = 'prompts';
+  // Must be initialised before the first renderAll(): the card templates read
+  // it, and a `let` declared further down would throw a TDZ error there.
+  let seriesIndex = new Map();   // promptId -> { seriesId, name, index, total, members }
   let editingPromptId = null;
   let editingFolderId = null;
   let currentFolderFilter = null;
@@ -3221,9 +3224,9 @@
 
   // ========== Series (ordered prompt chains) ==========
 
-  // promptId -> { seriesId, name, index, total, members }. Rebuilt on every
-  // list render so cards can show their series badge without extra queries.
-  let seriesIndex = new Map();
+  // `seriesIndex` is declared with the other state at the top of this file
+  // (see the State block) — declaring it here would leave it in the TDZ during
+  // the very first renderAll().
 
   async function refreshSeriesIndex() {
     const seriesList = await Storage.getSeries();
