@@ -159,7 +159,8 @@
       const svg = tab.querySelector('svg');
       tab.innerHTML = '';
       if (svg) tab.appendChild(svg);
-      tab.appendChild(document.createTextNode(' ' + tabLabels[key]));
+      // No leading space: the flex `gap` already separates icon and label
+      tab.appendChild(document.createTextNode(tabLabels[key]));
     });
 
     // Buttons
