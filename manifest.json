@@ -28,6 +28,14 @@
   "background": {
     "service_worker": "background.js"
   },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "打开 PromptVault"
+    }
+  },
   "action": {
     "default_popup": "popup.html",
     "default_title": "__MSG_extActionDefaultTitle__",

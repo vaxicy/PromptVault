@@ -258,14 +258,8 @@ if (chrome.contextMenus && chrome.contextMenus.onClicked) {
   });
 }
 
-// Handle keyboard shortcuts
-if (chrome.commands) {
-  chrome.commands.onCommand.addListener(async (command) => {
-    if (command === 'open-promptvault') {
-      chrome.action.openPopup();
-    }
-  });
-}
+// Keyboard shortcut: the command in manifest.json is `_execute_action`, which
+// Chrome handles itself (it opens the popup) — no listener needed here.
 
 // Badge update for prompt count
 async function updateBadge() {

@@ -141,7 +141,7 @@ function Generate-Marquee {
   Draw-Text $g "中英双语 / Bilingual UI" 550 312 16 "#111111" "Bold" 248 28
   Fill-RoundRect $g (New-Brush "#f7f7f7") 216 376 600 52 12
   Draw-RoundRect $g (New-Pen "#dedede" 1) 216 376 600 52 12
-  Draw-Text $g "复制 · 插入 · 可选自动发送 / Copy · Insert · Optional auto-send" 240 388 16 "#111111" "Bold" 560 28
+  Draw-Text $g "系列逐步使用 · 复制 · 插入 / Series · Copy · Insert" 240 388 16 "#111111" "Bold" 560 28
   # Extension popup mock. This used to be a sidebar panel — the sidebar feature
   # is gone, so the promo must show the popup instead (floating card, header,
   # search field and prompt rows with their copy / insert buttons).

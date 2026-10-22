@@ -404,51 +404,117 @@ function Screenshot-03($lang) {
   $key = if ($lang -like "zh*") { "zh" } else { "en" }
   $script:T = $Translations[$key]
   $zh = ($key -eq "zh")
-  $c = New-Canvas (Join-Path (Join-Path $shotsRoot $lang) "03-search-organize.png")
+  $c = New-Canvas (Join-Path (Join-Path $shotsRoot $lang) "03-series.png")
   $g = $c.Graphics
+
+  # labels
+  $lblSteps = if ($zh) { "4 步" } else { "4 steps" }
+  $lblVars = if ($zh) { "含变量" } else { "Vars" }
+  $lblUse = if ($zh) { "使用" } else { "Use" }
+  $lblEdit = if ($zh) { "编辑" } else { "Edit" }
+  $lblDel = if ($zh) { "删除系列" } else { "Delete" }
+  $lblProgress = if ($zh) { "步骤 2/4" } else { "Step 2 of 4" }
+  $lblPreview = if ($zh) { "根据第{{数字}}种风格给我生成…" } else { "Generate in style {{n}}…" }
+  $lblNote = if ($zh) { "已插入当前页面，发送后点「下一步」" } else { "Inserted - send it, then hit Next" }
+  $lblCopy = if ($zh) { "复制" } else { "Copy" }
+  $lblInsert = if ($zh) { "插入" } else { "Insert" }
+  $lblPrev = if ($zh) { "上一步" } else { "Back" }
+  $lblNext = if ($zh) { "下一步" } else { "Next" }
+
   if ($zh) {
-    Draw-Text $g "搜索、标签、文件夹，一起整理" 72 70 42 "#111111" "Bold" 760 56
-    Draw-Text $g "多方式检索，一下就找到" 76 128 28 "#444444" "Regular" 760 42
-    Draw-Text $g "通过关键词、标签、文件夹或全文内容快速定位。" 76 182 19 "#666666" "Regular" 780 30
+    Draw-Text $g "把按顺序用的提示词串成系列" 72 70 42 "#111111" "Bold" 900 56
+    Draw-Text $g "一步步复制或插入，发完一条再走下一步" 76 128 28 "#444444" "Regular" 900 42
+    Draw-Text $g "系列在列表里是一整块；用了其中任意一条，整组一起置顶。" 76 182 19 "#666666" "Regular" 900 30
   } else {
-    Draw-Text $g "Search, tags, and folders" 72 70 42 "#111111" "Bold" 760 56
-    Draw-Text $g "Find any prompt in seconds" 76 128 28 "#444444" "Regular" 760 42
-    Draw-Text $g "Search by keyword, tag, folder, or full text." 76 182 19 "#666666" "Regular" 780 30
+    Draw-Text $g "Chain prompts into a series" 72 70 42 "#111111" "Bold" 900 56
+    Draw-Text $g "Copy or insert one step at a time" 76 128 28 "#444444" "Regular" 900 42
+    Draw-Text $g "The block stays together; using any step promotes the whole series." 76 182 19 "#666666" "Regular" 900 30
   }
-  Draw-Popup $g 70 216 $false
-  $x = 610
-  Fill-RoundRect $g (New-Brush "#ffffff") $x 218 560 118 16
-  Draw-RoundRect $g (New-Pen "#dedede" 1) $x 218 560 118 16
-  Draw-Icon $g "search" ($x + 34) 254 28 "#111111"
-  if ($zh) {
-    Draw-Text $g "folder:营销  tag:SEO  title:标题" ($x + 84) 254 24 "#111111" "Bold" 440 38
-  } else {
-    Draw-Text $g "folder:marketing  tag:SEO" ($x + 84) 254 24 "#111111" "Bold" 440 38
-  }
-  $features = if ($zh) {
+
+  # ---- series card mock (left) ----
+  $sx = 72
+  $sy = 216
+  Fill-RoundRect $g (New-Brush "#ffffff") $sx $sy 560 420 18
+  Draw-RoundRect $g (New-Pen "#dedede" 1) $sx $sy 560 420 18
+  Draw-Text $g "homedecor 出图" ($sx + 24) ($sy + 20) 24 "#111111" "Bold" 320 34
+  Draw-Text $g $lblSteps ($sx + 468) ($sy + 26) 15 "#777777" "Regular" 68 26
+  Fill-RoundRect $g (New-Brush "#f2f2f2") ($sx + 24) ($sy + 62) 96 24 12
+  Draw-Text $g "homedecor" ($sx + 38) ($sy + 68) 12 "#666666" "Regular" 74 18
+
+  $steps = if ($zh) {
     @(
-      @("文件夹分组", "分组视图", "工作流、项目、客户资料分开放置。", "列表和按文件夹分组两种显示模式。", "folder"),
-      @("标签检索", "快速定位", "用标签标记主题和场景，点一下就筛选。", "标签管理器支持搜索、重命名、删除。", "tag"),
-      @("置顶高频", "高频优先", "常用提示词永远排在最前面。", "复制或插入后自动排到顶部。", "pin")
+      @("询问 homedecor 风格", "这个商品适合什么 homedecor 风格", $false),
+      @("根据风格 生成 homedecor", "根据第{{数字}}种风格给我生成", $true),
+      @("直接生成 homedecor 图", "按上面的描述直接出图", $false),
+      @("生成 home decor pin", "生成一张 Pinterest 尺寸的图", $true)
     )
   } else {
     @(
-      @("Folder groups", "Grouped view", "Separate workflows, projects, and clients.", "Switch between list and grouped display.", "folder"),
-      @("Tag search", "Fast filtering", "Mark topics and use cases with tags.", "Rename, search, and delete in tag manager.", "tag"),
-      @("Pinned prompts", "Frequent first", "Daily prompts always stay on top.", "Used prompts automatically move up.", "pin")
+      @("Ask for the style", "What homedecor style fits this product?", $false),
+      @("Generate by style", "Generate in style {{n}}", $true),
+      @("Render the image", "Render from that description", $false),
+      @("Make a pin", "Export a Pinterest-size image", $true)
     )
   }
-  $fy = 382
-  foreach ($f in $features) {
-    Fill-RoundRect $g (New-Brush "#ffffff") $x $fy 560 104 16
-    Draw-RoundRect $g (New-Pen "#dedede" 1) $x $fy 560 104 16
-    Draw-Icon $g $f[4] ($x + 28) ($fy + 32) 30 "#111111"
-    Draw-Text $g $f[0] ($x + 82) ($fy + 16) 22 "#111111" "Bold" 200 30
-    Draw-Text $g $f[1] ($x + 288) ($fy + 18) 18 "#555555" "Regular" 230 28
-    Draw-Text $g $f[2] ($x + 82) ($fy + 50) 16 "#666666" "Regular" 440 24
-    Draw-Text $g $f[3] ($x + 82) ($fy + 74) 14 "#777777" "Regular" 450 22
-    $fy += 126
+
+  $cy = $sy + 104
+  $i = 0
+  foreach ($step in $steps) {
+    Fill-RoundRect $g (New-Brush "#f2f2f2") ($sx + 24) ($cy + 4) 26 26 13
+    Draw-Text $g ([string]($i + 1)) ($sx + 33) ($cy + 8) 13 "#555555" "Bold" 18 18
+    Draw-Text $g $step[0] ($sx + 62) ($cy + 2) 18 "#111111" "Bold" 380 26
+    Draw-Text $g $step[1] ($sx + 62) ($cy + 30) 14 "#777777" "Regular" 430 22
+    if ($step[2]) {
+      Fill-RoundRect $g (New-Brush "#fff3e0") ($sx + 470) ($cy + 4) 66 24 12
+      Draw-Text $g $lblVars ($sx + 482) ($cy + 8) 12 "#b26a00" "Bold" 56 18
+    }
+    $cy += 62
+    $i += 1
   }
+
+  $by = $sy + 356
+  Fill-RoundRect $g (New-Brush "#111111") ($sx + 24) $by 96 40 10
+  Draw-Text $g $lblUse ($sx + 46) ($by + 10) 16 "#ffffff" "Bold" 60 22
+  Fill-RoundRect $g (New-Brush "#ffffff") ($sx + 132) $by 76 40 10
+  Draw-RoundRect $g (New-Pen "#dedede" 1) ($sx + 132) $by 76 40 10
+  Draw-Text $g $lblEdit ($sx + 150) ($by + 10) 16 "#111111" "Bold" 60 22
+  Fill-RoundRect $g (New-Brush "#ffffff") ($sx + 220) $by 110 40 10
+  Draw-RoundRect $g (New-Pen "#dedede" 1) ($sx + 220) $by 110 40 10
+  Draw-Text $g $lblDel ($sx + 238) ($by + 10) 16 "#111111" "Bold" 90 22
+
+  # ---- playback dialog mock (right) ----
+  $px = 668
+  $py = 216
+  Fill-RoundRect $g (New-Brush "#ffffff") $px $py 540 300 18
+  Draw-RoundRect $g (New-Pen "#dedede" 1) $px $py 540 300 18
+  Draw-Text $g "homedecor 出图" ($px + 28) ($py + 22) 22 "#111111" "Bold" 320 30
+  Draw-Text $g $lblProgress ($px + 28) ($py + 66) 14 "#888888" "Regular" 200 22
+  Draw-Text $g $steps[1][0] ($px + 28) ($py + 94) 24 "#111111" "Bold" 440 32
+  Draw-Text $g $lblPreview ($px + 28) ($py + 140) 15 "#666666" "Regular" 480 24
+  Draw-Text $g $lblNote ($px + 28) ($py + 178) 13 "#4a90e2" "Regular" 480 22
+
+  $fy2 = $py + 232
+  Fill-RoundRect $g (New-Brush "#ffffff") ($px + 28) $fy2 76 40 10
+  Draw-RoundRect $g (New-Pen "#dedede" 1) ($px + 28) $fy2 76 40 10
+  Draw-Text $g $lblCopy ($px + 44) ($fy2 + 10) 15 "#111111" "Bold" 60 22
+  Fill-RoundRect $g (New-Brush "#ffffff") ($px + 114) $fy2 76 40 10
+  Draw-RoundRect $g (New-Pen "#dedede" 1) ($px + 114) $fy2 76 40 10
+  Draw-Text $g $lblInsert ($px + 130) ($fy2 + 10) 15 "#111111" "Bold" 60 22
+  Fill-RoundRect $g (New-Brush "#ffffff") ($px + 356) $fy2 76 40 10
+  Draw-RoundRect $g (New-Pen "#dedede" 1) ($px + 356) $fy2 76 40 10
+  Draw-Text $g $lblPrev ($px + 372) ($fy2 + 10) 15 "#111111" "Bold" 70 22
+  Fill-RoundRect $g (New-Brush "#111111") ($px + 440) $fy2 76 40 10
+  Draw-Text $g $lblNext ($px + 456) ($fy2 + 10) 15 "#ffffff" "Bold" 70 22
+
+  # closing caption, keeps the lower third from feeling empty
+  if ($zh) {
+    Draw-Text $g "系列与文件夹、标签互不影响；一条提示词只属于一个系列。" 72 690 17 "#777777" "Regular" 1100 26
+    Draw-Text $g "复制或插入任意一步，整个系列会一起置顶，顺序始终按系列走。" 72 720 17 "#777777" "Regular" 1100 26
+  } else {
+    Draw-Text $g "Series are independent of folders and tags; a prompt belongs to one series." 72 690 17 "#777777" "Regular" 1100 26
+    Draw-Text $g "Copy or insert any step and the whole series moves up, keeping its order." 72 720 17 "#777777" "Regular" 1100 26
+  }
+
   Save-Canvas $c
 }
 

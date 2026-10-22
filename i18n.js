@@ -55,6 +55,13 @@ if (typeof window.PromptVaultI18n === 'undefined') {
       toast_series_need_name: '请先给系列起个名字',
       toast_series_empty: '这个系列还没有步骤',
       toast_series_step_inserted: '第 {0} 步已插入',
+      series_rename_hint: '点击改名',
+      series_cross_folders: '跨 {0} 个文件夹',
+      undo_op_delete_series: '删除系列',
+      btn_batch_series: '加入系列',
+      batch_add_to_series: '加入系列',
+      batch_series_hint: '选一个系列，勾选的提示词会按当前顺序追加成它的步骤',
+      batch_series_added: '{0} 条已加入系列',
 
       // Section headings
       heading_all_prompts: '所有提示词',
@@ -196,7 +203,8 @@ if (typeof window.PromptVaultI18n === 'undefined') {
       // Welcome
       welcome_title: '欢迎使用 PromptVault',
       welcome_subtitle: '保存、整理并快速复用你的 AI 提示词',
-      welcome_hint: '点击工具栏图标打开，或在输入框右键快速插入',
+      welcome_hint: '点击工具栏图标打开，也可以按 Alt+Shift+P',
+      welcome_features: '变量一键填入 · 系列逐步使用 · 数据只存本地',
       welcome_any_page: '任何网页输入框',
       welcome_later: '稍后查看',
       welcome_get_started: '开始体验',
@@ -443,6 +451,13 @@ if (typeof window.PromptVaultI18n === 'undefined') {
       toast_series_need_name: 'Give the series a name first',
       toast_series_empty: 'This series has no steps yet',
       toast_series_step_inserted: 'Step {0} inserted',
+      series_rename_hint: 'Click to rename',
+      series_cross_folders: 'Spans {0} folders',
+      undo_op_delete_series: 'Delete series',
+      btn_batch_series: 'Add to series',
+      batch_add_to_series: 'Add to series',
+      batch_series_hint: 'Pick a series — the selected prompts are appended as its next steps',
+      batch_series_added: '{0} prompts added to the series',
 
       // Section headings
       heading_all_prompts: 'All Prompts',
@@ -584,7 +599,8 @@ if (typeof window.PromptVaultI18n === 'undefined') {
       // Welcome
       welcome_title: 'Welcome to PromptVault',
       welcome_subtitle: 'Save, organize and reuse your AI prompts',
-      welcome_hint: 'Click the toolbar icon, or right-click any input to insert',
+      welcome_hint: 'Click the toolbar icon, or press Alt+Shift+P',
+      welcome_features: 'One-click variables · Step-by-step series · Everything stays local',
       welcome_any_page: 'Any webpage input',
       welcome_later: 'Maybe Later',
       welcome_get_started: 'Get Started',

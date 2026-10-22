@@ -150,6 +150,8 @@
               <button id="btn-batch-move" class="primary-btn" disabled data-i18n="btn_batch_move">移动</button>
             </div>
             <span class="batch-divider" aria-hidden="true"></span>
+            <button id="btn-batch-series" class="batch-text-btn" data-i18n="btn_batch_series">加入系列</button>
+            <span class="batch-divider" aria-hidden="true"></span>
             <button id="btn-batch-cancel" class="batch-ghost-btn" data-i18n="btn_batch_cancel">取消</button>
           </div>
         </div>
@@ -344,6 +346,23 @@
       <div class="modal-footer">
         <button id="btn-empty-trash" class="danger-btn" data-i18n="btn_empty_trash">清空回收站</button>
         <button class="secondary-btn modal-cancel" data-i18n="btn_close">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Batch: add selected prompts to a series -->
+  <div id="batch-series-modal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 data-i18n="batch_add_to_series">加入系列</h2>
+        <button class="modal-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="variable-modal-hint" data-i18n="batch_series_hint">选一个系列，勾选的提示词会按当前顺序追加成它的步骤</p>
+        <div id="batch-series-list" class="series-available"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="secondary-btn modal-cancel" data-i18n="btn_cancel">取消</button>
       </div>
     </div>
   </div>

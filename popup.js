@@ -386,6 +386,19 @@
     document.getElementById('btn-batch-manage').addEventListener('click', toggleBatchMode);
     document.getElementById('btn-batch-cancel').addEventListener('click', exitBatchMode);
     document.getElementById('btn-batch-move').addEventListener('click', batchMoveToFolder);
+    document.getElementById('btn-batch-series')?.addEventListener('click', openBatchSeriesModal);
+    document.getElementById('batch-series-list')?.addEventListener('click', async (e) => {
+      const pick = e.target.closest('[data-batch-series]');
+      if (pick) {
+        await addSelectionToSeries(pick.dataset.batchSeries);
+        return;
+      }
+      if (e.target.closest('[data-batch-series-new]')) {
+        const preset = [...selectedPromptIds];
+        closeAllModals();
+        await openSeriesModal(null, preset);
+      }
+    });
     document.getElementById('batch-folder-select').addEventListener('change', updateBatchMoveButton);
     document.getElementById('btn-batch-select-all').addEventListener('click', toggleSelectAll);
 
@@ -936,6 +949,8 @@
    * Render all content
    */
   async function renderAll() {
+    // Every card renderer reads the series index, so refresh it once up front
+    await refreshSeriesIndex();
     await Promise.all([
       renderPrompts(),
       renderFolders(),
@@ -2490,10 +2505,11 @@
     emptyState.classList.add('hidden');
     const folders = await Storage.getFolders();
 
-    // Sort pinned by updatedAt descending
+    // Sort pinned by updatedAt descending, then keep series steps adjacent
     pinned.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const ordered = arrangeBySeries(pinned);
 
-    container.innerHTML = pinned.map(prompt => {
+    container.innerHTML = ordered.map(prompt => {
       const folder = folders.find(f => f.id === prompt.folder);
       const folderName = folder && folder.id !== 'default' ? escapeHtml(folder.name) : i18n.t('folder_uncategorized');
       const folderColor = folder ? folder.color : '#808080';
@@ -2502,7 +2518,7 @@
         : '';
 
       return `
-        <div class="prompt-card" data-id="${prompt.id}">
+        <div class="prompt-card${seriesCardClass(prompt.id)}" data-id="${prompt.id}">
           <div class="prompt-card-header">
             <div class="prompt-card-title">${escapeHtml(prompt.title)}</div>
             <div class="prompt-card-actions">
@@ -2546,6 +2562,7 @@
           </div>
           <div class="prompt-card-preview">${escapeHtml((prompt.content || '').substring(0, 150))}${(prompt.content || '').length > 150 ? '...' : ''}</div>
           <div class="prompt-card-meta">
+            ${seriesChipHtml(prompt.id)}
             <span class="prompt-card-folder" style="border-left: 3px solid ${folderColor}">${escapeHtml(folderName)}</span>
             ${renderPromptStatusChips(prompt)}
             ${prompt.usageCount > 0 ? `<span class="prompt-card-usage">${i18n.t('usage_stats', prompt.usageCount, formatRelativeTime(prompt.lastUsedAt))}</span>` : ''}
@@ -2649,8 +2666,10 @@
 
     section.classList.remove('hidden');
     const folders = await Storage.getFolders();
+    // Keep series steps next to each other in the quick list too
+    const orderedRecent = arrangeBySeries(recent);
 
-    list.innerHTML = recent.map(prompt => {
+    list.innerHTML = orderedRecent.map(prompt => {
       const folder = folders.find(f => f.id === prompt.folder);
       const folderName = folder && folder.id !== 'default' ? escapeHtml(folder.name) : i18n.t('folder_uncategorized');
       const folderColor = folder ? folder.color : '#808080';
@@ -3379,8 +3398,17 @@
     const emptyState = document.getElementById('series-empty');
     if (!container) return;
 
-    const [seriesList, prompts] = await Promise.all([Storage.getSeries(), Storage.getPrompts()]);
+    const [seriesList, prompts, folders] = await Promise.all([
+      Storage.getSeries(),
+      Storage.getPrompts(),
+      Storage.getFolders(),
+    ]);
     const byId = new Map(prompts.map(p => [p.id, p]));
+    const folderMap = new Map(folders.map(f => [f.id, f]));
+    const folderLabel = (id) => {
+      const folder = folderMap.get(id || 'default');
+      return folder && folder.id !== 'default' ? folder.name : i18n.t('folder_uncategorized');
+    };
 
     if (!seriesList.length) {
       container.innerHTML = '';
@@ -3391,6 +3419,18 @@
 
     container.innerHTML = seriesList.map(series => {
       const steps = (series.promptIds || []).map(id => byId.get(id)).filter(Boolean);
+      // Folder attribution: a series may span folders (the list then can't glue
+      // its steps together), so say it out loud instead of leaving users puzzled.
+      const names = [...new Set(steps.map(p => folderLabel(p.folder)))];
+      const chips = names.slice(0, 2)
+        .map(name => `<span class="series-folder-chip">${escapeHtml(name)}</span>`);
+      if (names.length > 2) {
+        chips.push(`<span class="series-folder-chip">+${names.length - 2}</span>`);
+      }
+      const folderMeta = chips.join('') + (names.length > 1
+        ? `<span class="series-cross-hint">${escapeHtml(i18n.t('series_cross_folders', names.length))}</span>`
+        : '');
+
       const rows = steps.length
         ? steps.map((prompt, index) => `
             <li class="series-step" draggable="true" data-prompt-id="${escapeAttr(prompt.id)}">
@@ -3403,9 +3443,10 @@
       return `
         <div class="series-card" data-series-id="${escapeAttr(series.id)}">
           <div class="series-card-head">
-            <span class="series-name">${escapeHtml(series.name)}</span>
+            <span class="series-name" title="${escapeHtml(i18n.t('series_rename_hint'))}">${escapeHtml(series.name)}</span>
             <span class="series-count">${steps.length} ${escapeHtml(i18n.t('series_steps_unit'))}</span>
           </div>
+          ${folderMeta ? `<div class="series-card-folders">${folderMeta}</div>` : ''}
           <ol class="series-steps">${rows}</ol>
           <div class="series-card-actions">
             <button type="button" class="series-btn series-play">${escapeHtml(i18n.t('series_play'))}</button>
@@ -3425,6 +3466,13 @@
     const step = e.target.closest('.series-step');
     if (step) {
       await focusPromptInList(step.dataset.promptId);
+      return;
+    }
+
+    // Click the name to rename in place
+    const nameEl = e.target.closest('.series-name');
+    if (nameEl) {
+      await startSeriesRename(card, nameEl);
       return;
     }
 
@@ -3450,10 +3498,64 @@
         }, 3000);
         return;
       }
+      const snapshot = (await Storage.getSeries()).find(s => s.id === seriesId);
       await Storage.deleteSeries(seriesId);
       await renderSeries();
       showToast(i18n.t('toast_series_deleted'), 'success');
+
+      // Deleting a series is one click away from the two-step confirm, so keep
+      // it on the undo stack like every other destructive action.
+      if (snapshot) {
+        pushUndo({
+          label: i18n.t('undo_op_delete_series'),
+          undo: async () => {
+            await Storage.saveSeries({
+              id: snapshot.id,
+              name: snapshot.name,
+              promptIds: snapshot.promptIds || [],
+            });
+            await renderSeries();
+          },
+        });
+      }
     }
+  }
+
+  /** Replace the series name with an input, commit on Enter / blur. */
+  async function startSeriesRename(card, nameEl) {
+    const series = (await Storage.getSeries()).find(s => s.id === card.dataset.seriesId);
+    if (!series) return;
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'series-rename-input';
+    input.maxLength = 60;
+    input.value = series.name;
+    nameEl.replaceWith(input);
+    input.focus();
+    input.select();
+
+    let settled = false;
+    const commit = async (save) => {
+      if (settled) return;
+      settled = true;
+      const value = input.value.trim();
+      if (save && value && value !== series.name) {
+        await Storage.saveSeries({ id: series.id, name: value, promptIds: series.promptIds || [] });
+      }
+      await renderSeries();
+    };
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commit(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        commit(false);
+      }
+    });
+    input.addEventListener('blur', () => commit(true));
   }
 
   /** Fill the editor's "series" dropdown (single choice + "none"). */
@@ -3467,12 +3569,12 @@
     select.value = seriesList.some(s => s.id === selectedId) ? selectedId : '';
   }
 
-  async function openSeriesModal(seriesId = null) {
+  async function openSeriesModal(seriesId = null, presetIds = []) {
     editingSeriesId = seriesId || null;
     const [seriesList, prompts] = await Promise.all([Storage.getSeries(), Storage.getPrompts()]);
     seriesPromptCache = prompts;
     const series = seriesId ? seriesList.find(s => s.id === seriesId) : null;
-    seriesDraftIds = series ? (series.promptIds || []).slice() : [];
+    seriesDraftIds = series ? (series.promptIds || []).slice() : presetIds.slice();
 
     document.getElementById('series-modal-title').textContent =
       i18n.t(series ? 'series_edit_title' : 'series_new');
@@ -3507,6 +3609,44 @@
             <span class="series-available-action">+ ${escapeHtml(i18n.t('series_add_step'))}</span>
           </button>`).join('')
       : `<p class="series-edit-empty">${escapeHtml(i18n.t('series_no_prompts'))}</p>`;
+  }
+
+  // ---- batch mode: drop the selected prompts into a series ----
+  async function openBatchSeriesModal() {
+    if (!selectedPromptIds.size) return;
+    const seriesList = await Storage.getSeries();
+    const list = document.getElementById('batch-series-list');
+    if (!list) return;
+
+    list.innerHTML = seriesList.length
+      ? seriesList.map(series => `
+          <button type="button" class="series-available-item" data-batch-series="${escapeAttr(series.id)}">
+            <span class="series-available-title">${escapeHtml(series.name)}</span>
+            <span class="series-available-action">${(series.promptIds || []).length} ${escapeHtml(i18n.t('series_steps_unit'))} +</span>
+          </button>`).join('')
+      : `<button type="button" class="series-available-item" data-batch-series-new="1">
+           <span class="series-available-title">${escapeHtml(i18n.t('series_new'))}</span>
+           <span class="series-available-action">+</span>
+         </button>`;
+
+    openModal('batch-series-modal');
+  }
+
+  async function addSelectionToSeries(seriesId) {
+    const series = (await Storage.getSeries()).find(s => s.id === seriesId);
+    if (!series) return;
+
+    // Keep the list order the user is looking at, not the click order
+    const visible = await getVisiblePrompts();
+    const picked = visible.filter(p => selectedPromptIds.has(p.id)).map(p => p.id);
+    const existing = series.promptIds || [];
+    const merged = existing.concat(picked.filter(id => !existing.includes(id)));
+
+    await Storage.setSeriesPrompts(seriesId, merged);
+    closeAllModals();
+    exitBatchMode();
+    await renderAll();
+    showToast(i18n.t('batch_series_added', picked.length), 'success');
   }
 
   async function saveSeriesFromModal() {

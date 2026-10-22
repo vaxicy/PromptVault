@@ -119,6 +119,13 @@ body {
 .pv-welcome-hint {
   font-size: 13px;
   color: #6e6e73;
+  margin-bottom: 8px;
+}
+
+.pv-welcome-features {
+  font-size: 12px;
+  color: #8e8e93;
+  letter-spacing: 0.2px;
   margin-bottom: 24px;
 }
 

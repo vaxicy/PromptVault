@@ -1515,9 +1515,11 @@ body {
   border-top: 1px solid var(--border-color);
   padding: 12px 16px;
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+  row-gap: 8px;
   z-index: 10;
   box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.08);
 }
@@ -1544,8 +1546,15 @@ body {
   --batch-font-size: 13px;
 
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px;
+  row-gap: 6px;
   align-items: center;
+}
+
+/* keeps the four batch actions on one line in a 420px popup */
+#btn-batch-series {
+  padding: 0 8px;
 }
 
 /* Vertical separator between action groups */
@@ -3136,6 +3145,46 @@ select.pv-select-native {
   padding: 6px 0;
   font-size: 12px;
   color: var(--text-muted);
+}
+
+/* folder attribution + cross-folder warning */
+.series-card-folders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: -2px 0 8px;
+}
+
+.series-folder-chip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.14);
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.series-cross-hint {
+  font-size: 10px;
+  color: var(--warning, #d08770);
+}
+
+/* inline rename */
+.series-rename-input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--accent-primary);
+  border-radius: 4px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.series-name {
+  cursor: text;
 }
 
 .series-card-actions {
