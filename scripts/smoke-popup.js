@@ -175,6 +175,7 @@ function runScenario({ displayMode = 'list', sortMode = 'smart', query = '' }) {
   const second = list.listHtml.indexOf('直接生成图');
   add(first > -1 && second > first, 'list mode keeps series order');
   add(list.seriesHtml.includes('series-card'), 'series tab renders');
+  add(list.seriesHtml.includes('逐步使用'), 'series card shows the "逐步使用" action label');
 
   const grouped = await runScenario({ displayMode: 'grouped' });
   add(!grouped.failure, 'grouped mode boots' + (grouped.failure ? ' :: ' + grouped.failure.stack : ''));
