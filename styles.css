@@ -266,26 +266,30 @@ body {
 }
 
 .nav-tab {
-  /* Text-only tabs that share the width evenly: same box, same baseline, one
-     clean underline. No icons anymore. */
+  /* Five tabs share the width evenly: no ragged gaps, no horizontal scrolling,
+     and the active underline is a clean, equal-length bar. */
   flex: 1 1 0;
   min-width: 0;
-  display: flex;
-  align-items: center;
   justify-content: center;
-  height: 38px;
-  padding: 0 4px;
   background: none;
   border: none;
   color: var(--text-secondary);
   cursor: pointer;
-  font-family: inherit;
+  padding: 9px 4px;
   font-size: 12px;
   font-weight: 500;
-  line-height: 1;
   border-bottom: 2px solid transparent;
   transition: var(--transition);
   white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nav-tab svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
 }
 
 .nav-tab:hover {

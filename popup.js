@@ -155,8 +155,12 @@
       'series': i18n.t('tab_series'),
     };
     document.querySelectorAll('.nav-tab').forEach(tab => {
-      // Text only — icons were dropped so the five labels line up on one row
-      tab.textContent = tabLabels[tab.dataset.tab] || '';
+      const key = tab.dataset.tab;
+      const svg = tab.querySelector('svg');
+      tab.innerHTML = '';
+      if (svg) tab.appendChild(svg);
+      // No leading space: the flex `gap` already separates icon and label
+      tab.appendChild(document.createTextNode(tabLabels[key]));
     });
 
     // Buttons

@@ -190,13 +190,21 @@ function Draw-Popup($g, $x, $y, $dark = $false) {
   Fill-RoundRect $g (New-Brush $card) ($x + 24) ($y + 88) 382 58 12
   Draw-RoundRect $g (New-Pen $border 1) ($x + 24) ($y + 88) 382 58 12
   Draw-Text $g $T.Search ($x + 78) ($y + 104) 20 $muted "Regular" 250 30
-  Draw-Icon $g "doc" ($x + 28) ($y + 178) 22 $text
-  Draw-Text $g $T.TabPrompts ($x + 60) ($y + 174) 20 $text "Bold" 100 30
-  Draw-Icon $g "folder" ($x + 160) ($y + 178) 24 $muted
-  Draw-Text $g $T.TabFolders ($x + 196) ($y + 174) 20 $muted "Bold" 90 30
-  Draw-Icon $g "tag" ($x + 300) ($y + 178) 24 $muted
-  Draw-Text $g $T.TabTags ($x + 334) ($y + 174) 20 $muted "Bold" 70 30
-  Fill-RoundRect $g (New-Brush $text) ($x + 24) ($y + 214) 80 3 1
+  # Text-only tabs (no icons): three labels share the panel width equally and
+  # sit on one baseline, with the underline exactly as wide as the active label.
+  $tabLabels = @($T.TabPrompts, $T.TabFolders, $T.TabTags)
+  $slotW = 382 / 3
+  $ti = 0
+  foreach ($label in $tabLabels) {
+    $labelW = [Math]::Ceiling((Measure-TextWidth $g $label 20 "Bold"))
+    $slotLeft = $x + 24 + ($slotW * $ti)
+    $lx = [Math]::Round($slotLeft + (($slotW - $labelW) / 2))
+    Draw-Text $g $label $lx ($y + 174) 20 $(if ($ti -eq 0) { $text } else { $muted }) "Bold" ($labelW + 8) 30
+    if ($ti -eq 0) {
+      Fill-RoundRect $g (New-Brush $text) $lx ($y + 214) $labelW 3 1
+    }
+    $ti += 1
+  }
   Fill-RoundRect $g (New-Brush $card) ($x + 24) ($y + 246) 92 46 7
   Draw-Text $g $T.Sort ($x + 30) ($y + 258) 18 $muted "Regular" 80 28
   Fill-RoundRect $g (New-Brush $text) ($x + 352) ($y + 246) 42 46 7
