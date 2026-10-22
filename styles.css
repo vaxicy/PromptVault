@@ -3260,23 +3260,28 @@ select.pv-select-native {
   border-top-right-radius: 4px;
 }
 
-/* Connector in the gutter left of the cards. It bridges the gap above each
-   step but stops at the last card's bottom, so nothing sticks out. */
+/* One rail running down the inside of the whole block. It bridges the 3px gap
+   between cards, and stops just inside the first / last visible card so it
+   never pokes out of the block. Sits in the 10px padding, so text is unshifted. */
+.prompt-card.series-first::before,
 .prompt-card.series-mid::before,
 .prompt-card.series-last::before {
   content: "";
   position: absolute;
-  left: -8px;
+  left: 4px;
   top: -8px;
-  bottom: 0;
+  bottom: -8px;
   width: 2px;
   border-radius: 1px;
-  background: rgba(128, 128, 128, 0.45);
+  background: rgba(128, 128, 128, 0.5);
 }
 
-/* Only middle steps need to reach down into the next gap */
-.prompt-card.series-mid::before {
-  bottom: -8px;
+.prompt-card.series-first::before {
+  top: 12px;
+}
+
+.prompt-card.series-last::before {
+  bottom: 12px;
 }
 
 .prompt-card-series {

@@ -10,6 +10,9 @@
   // Must be initialised before the first renderAll(): the card templates read
   // it, and a `let` declared further down would throw a TDZ error there.
   let seriesIndex = new Map();   // promptId -> { seriesId, name, index, total, members }
+  // promptId -> start | mid | end | solo, recomputed per render from what is
+  // actually visible, so the connector never pokes out of the shown block.
+  let seriesEdges = new Map();
   let editingPromptId = null;
   let editingFolderId = null;
   let currentFolderFilter = null;
@@ -3227,6 +3230,7 @@
   async function refreshSeriesIndex() {
     const seriesList = await Storage.getSeries();
     seriesIndex = new Map();
+    seriesEdges = new Map();
     seriesList.forEach(series => {
       const ids = series.promptIds || [];
       ids.forEach((id, i) => {
@@ -3244,11 +3248,13 @@
 
   /** Extra classes that visually glue a series together in the list. */
   function seriesCardClass(promptId) {
-    const meta = seriesIndex.get(promptId);
-    if (!meta) return '';
+    if (!seriesIndex.has(promptId)) return '';
+    const edge = seriesEdges.get(promptId);
     let cls = ' is-series';
-    if (meta.index === 0) cls += ' series-first';
-    if (meta.index === meta.total - 1) cls += ' series-last';
+    if (edge === 'start') cls += ' series-first';
+    else if (edge === 'end') cls += ' series-last';
+    else if (edge === 'mid') cls += ' series-mid';
+    else if (edge === 'solo') cls += ' series-solo';
     return cls;
   }
 
@@ -3280,11 +3286,21 @@
         out.push(prompt);
         return;
       }
+      const block = [];
       meta.members.forEach(id => {
         const member = byId.get(id);
         if (!member || emitted.has(id)) return;
         emitted.add(id);
+        block.push(member);
         out.push(member);
+      });
+      // Remember where the block starts and ends *in this list*
+      block.forEach((member, i) => {
+        let edge = 'mid';
+        if (block.length === 1) edge = 'solo';
+        else if (i === 0) edge = 'start';
+        else if (i === block.length - 1) edge = 'end';
+        seriesEdges.set(member.id, edge);
       });
       emitted.add(prompt.id);
     });
