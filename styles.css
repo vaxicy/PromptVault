@@ -3261,6 +3261,49 @@ select.pv-select-native {
   border-top-right-radius: 0;
 }
 
+/* Left bracket that frames the block: one vertical stroke running the whole
+   block, with short arms at the first and last step (a "[" sitting in the
+   gutter). Drawn per card so it needs no extra wrapper in the DOM. */
+.prompt-card.series-first::before,
+.prompt-card.series-mid::before,
+.prompt-card.series-last::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(128, 128, 128, 0.55);
+}
+
+/* keep the stroke clear of the rounded outer corners */
+.prompt-card.series-first::before {
+  top: 6px;
+}
+
+.prompt-card.series-last::before {
+  bottom: 6px;
+}
+
+/* the two arms of the bracket */
+.prompt-card.series-first::after,
+.prompt-card.series-last::after {
+  content: "";
+  position: absolute;
+  left: -7px;
+  width: 7px;
+  height: 2px;
+  background: rgba(128, 128, 128, 0.55);
+}
+
+.prompt-card.series-first::after {
+  top: 6px;
+}
+
+.prompt-card.series-last::after {
+  bottom: 6px;
+}
+
 .prompt-card-series {
   display: inline-flex;
   align-items: center;
