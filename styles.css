@@ -3044,3 +3044,223 @@ select.pv-select-native {
     width: 100%;
   }
 }
+
+/* ========== Series (ordered prompt chains) ========== */
+.series-card {
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: rgba(128, 128, 128, 0.06);
+  padding: 10px;
+  margin-bottom: 10px;
+}
+
+.series-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.series-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.series-count {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.series-steps {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+
+.series-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text-primary);
+  cursor: grab;
+  user-select: none;
+}
+
+.series-step:hover {
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.series-step.is-dragging {
+  opacity: 0.4;
+}
+
+/* Vertical list: mark the drop edge with a flat shadow bar */
+.series-step.is-drop-before {
+  box-shadow: 0 -2px 0 0 var(--accent-primary);
+}
+
+.series-step.is-drop-after {
+  box-shadow: 0 2px 0 0 var(--accent-primary);
+}
+
+.series-step-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(128, 128, 128, 0.18);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.series-step-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.series-step-empty,
+.series-edit-empty {
+  padding: 6px 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.series-card-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.series-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.series-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--text-muted);
+}
+
+.series-btn.danger:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+/* Series editor */
+.series-edit-steps,
+.series-available {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.series-edit-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.series-edit-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.series-step-remove {
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.series-step-remove:hover {
+  color: var(--danger);
+}
+
+.series-available-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px dashed var(--border-color);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.series-available-item:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-primary);
+}
+
+.series-available-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.series-available-action {
+  flex-shrink: 0;
+  color: var(--accent-primary);
+}
+
+/* Series playback */
+.series-play-progress {
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.series-play-step-title {
+  margin-bottom: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.series-play-preview {
+  margin-bottom: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.series-play-note {
+  min-height: 14px;
+  font-size: 11px;
+  color: var(--accent-primary);
+}

@@ -70,6 +70,15 @@
         </svg>
         置顶
       </button>
+      <button class="nav-tab" data-tab="series">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="4" y1="7" x2="19" y2="7"></line>
+          <line x1="4" y1="12" x2="15" y2="12"></line>
+          <line x1="4" y1="17" x2="11" y2="17"></line>
+          <polygon points="17,12 22,15 17,18" fill="currentColor" stroke="none"></polygon>
+        </svg>
+        系列
+      </button>
     </nav>
 
     <!-- Content Area -->
@@ -203,6 +212,30 @@
           <button id="btn-empty-view-all" class="empty-action-btn" type="button">查看全部提示词</button>
         </div>
       </div>
+
+      <!-- Series Tab -->
+      <div id="tab-series" class="tab-content">
+        <div class="tab-header">
+          <h2 data-i18n="tab_series">系列</h2>
+          <button id="btn-new-series" class="primary-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
+        </div>
+        <div id="series-list" class="items-list"></div>
+        <div id="series-empty" class="empty-state">
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+            <line x1="4" y1="7" x2="19" y2="7"></line>
+            <line x1="4" y1="12" x2="15" y2="12"></line>
+            <line x1="4" y1="17" x2="11" y2="17"></line>
+            <polygon points="17,12 22,15 17,18" fill="currentColor" stroke="none"></polygon>
+          </svg>
+          <p data-i18n="series_empty_title">还没有系列</p>
+          <p class="empty-hint" data-i18n="series_empty_hint">把按顺序使用的提示词串成一个系列，连播时会一步一步带你完成</p>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -305,6 +338,55 @@
       <div class="modal-footer">
         <button id="btn-empty-trash" class="danger-btn" data-i18n="btn_empty_trash">清空回收站</button>
         <button class="secondary-btn modal-cancel" data-i18n="btn_close">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Series Editor Modal -->
+  <div id="series-modal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="series-modal-title" data-i18n="series_new">新建系列</h2>
+        <button class="modal-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="series-name" data-i18n="series_name">系列名称</label>
+          <input type="text" id="series-name" maxlength="60">
+        </div>
+        <div class="form-group">
+          <label data-i18n="series_steps_title">步骤（按顺序连播）</label>
+          <div id="series-steps" class="series-edit-steps"></div>
+        </div>
+        <div class="form-group">
+          <label data-i18n="series_available_title">添加提示词</label>
+          <div id="series-available" class="series-available"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-series-cancel" class="secondary-btn modal-cancel" data-i18n="btn_cancel">取消</button>
+        <button id="btn-series-save" class="primary-btn" data-i18n="btn_save">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Series Play Modal -->
+  <div id="series-play-modal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="series-play-title">系列</h2>
+        <button class="modal-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="series-play-progress" class="series-play-progress"></p>
+        <p id="series-play-step-title" class="series-play-step-title"></p>
+        <p id="series-play-preview" class="series-play-preview"></p>
+        <p id="series-play-note" class="series-play-note"></p>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-series-prev" class="secondary-btn" data-i18n="series_play_prev">上一步</button>
+        <button id="btn-series-skip" class="secondary-btn" data-i18n="series_play_skip">跳过</button>
+        <button id="btn-series-insert" class="primary-btn" data-i18n="series_play_insert">插入</button>
       </div>
     </div>
   </div>

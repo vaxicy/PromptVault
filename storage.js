@@ -13,6 +13,8 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     prompts: [],
     tags: [],
     trash: [],
+    // Ordered prompt chains, see getSeries() / saveSeries() below
+    series: [],
     folders: [
       { id: 'default', name: 'Default', color: '#808080' }
     ],
@@ -175,11 +177,14 @@ if (typeof window.PromptVaultStorage === 'undefined') {
       data.trash = data.trash.filter(t => t.id !== id);
       data.trash.unshift({ ...cloneData(prompt), deletedAt: Date.now() });
       data.prompts = data.prompts.filter(p => p.id !== id);
+      // A series keeps its order; the deleted step just disappears from it.
+      stripPromptFromSeries(data, id);
       await saveAll(data);
       return { trashed: true };
     }
 
     data.prompts = data.prompts.filter(p => p.id !== id);
+    stripPromptFromSeries(data, id);
     await saveAll(data);
     return { trashed: false };
   }
@@ -546,6 +551,90 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     await saveAll(data);
   }
 
+  // ========== Series (ordered prompt chains) ==========
+  //
+  // A series is `{ id, name, promptIds: [], createdAt, updatedAt }` stored in
+  // `data.series`. The order of promptIds *is* the playback order, so a step
+  // never needs its own order field. One prompt may appear in several series.
+
+  /** All series, newest first. */
+  async function getSeries() {
+    const data = await getAll();
+    const list = Array.isArray(data.series) ? data.series.slice() : [];
+    return list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }
+
+  /**
+   * Create or update a series (name + step order).
+   * Returns the stored series, or null when the name is blank.
+   */
+  async function saveSeries(series) {
+    const data = await getAll();
+    if (!Array.isArray(data.series)) data.series = [];
+
+    const name = String(series && series.name != null ? series.name : '').trim();
+    if (!name) return null;
+    const now = Date.now();
+    const promptIds = Array.isArray(series.promptIds) ? series.promptIds.slice() : [];
+
+    let target = series.id ? data.series.find(s => s.id === series.id) : null;
+    if (target) {
+      target.name = name;
+      target.promptIds = promptIds;
+      target.updatedAt = now;
+    } else {
+      target = {
+        id: series.id || generateId(),
+        name,
+        promptIds,
+        createdAt: now,
+        updatedAt: now,
+      };
+      data.series.push(target);
+    }
+
+    await saveAll(data);
+    return target;
+  }
+
+  /** Delete a series by id. Returns true when something was removed. */
+  async function deleteSeries(id) {
+    const data = await getAll();
+    const before = (data.series || []).length;
+    data.series = (data.series || []).filter(s => s.id !== id);
+    if (data.series.length === before) return false;
+    await saveAll(data);
+    return true;
+  }
+
+  /**
+   * Replace the ordered steps of a series. Unknown prompt ids are dropped and
+   * duplicates collapsed, so a stale UI can never corrupt the chain.
+   */
+  async function setSeriesPrompts(seriesId, promptIds) {
+    const data = await getAll();
+    const series = (data.series || []).find(s => s.id === seriesId);
+    if (!series) return { ok: false, reason: 'missing' };
+
+    const known = new Set((data.prompts || []).map(p => p.id));
+    const next = [];
+    (Array.isArray(promptIds) ? promptIds : []).forEach(id => {
+      if (known.has(id) && !next.includes(id)) next.push(id);
+    });
+
+    series.promptIds = next;
+    series.updatedAt = Date.now();
+    await saveAll(data);
+    return { ok: true, series };
+  }
+
+  /** Drop a prompt id from every series (used when a prompt is deleted). */
+  function stripPromptFromSeries(data, promptId) {
+    (data.series || []).forEach(series => {
+      series.promptIds = (series.promptIds || []).filter(id => id !== promptId);
+    });
+  }
+
   /**
    * Export all data as JSON
    */
@@ -580,6 +669,20 @@ if (typeof window.PromptVaultStorage === 'undefined') {
           existing.folders[existingIndex] = newFolder;
         } else {
           existing.folders.push(newFolder);
+        }
+      });
+    }
+
+    // Merge series (chains of prompt ids) the same way
+    if (Array.isArray(jsonData.series)) {
+      if (!Array.isArray(existing.series)) existing.series = [];
+      jsonData.series.forEach(newSeries => {
+        if (!newSeries || !newSeries.id) return;
+        const existingIndex = existing.series.findIndex(s => s.id === newSeries.id);
+        if (existingIndex >= 0) {
+          existing.series[existingIndex] = newSeries;
+        } else {
+          existing.series.push(newSeries);
         }
       });
     }
@@ -973,6 +1076,10 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     getFolders,
     saveFolder,
     deleteFolder,
+    getSeries,
+    saveSeries,
+    deleteSeries,
+    setSeriesPrompts,
     exportData,
     importData,
     getSettings,

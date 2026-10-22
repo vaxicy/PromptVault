@@ -144,6 +144,7 @@
       'folders': i18n.t('tab_folders'),
       'tags': i18n.t('tab_tags'),
       'pinned': i18n.t('tab_pinned'),
+      'series': i18n.t('tab_series'),
     };
     document.querySelectorAll('.nav-tab').forEach(tab => {
       const key = tab.dataset.tab;
@@ -161,6 +162,8 @@
       </svg>`;
     const btnNewPrompt = document.getElementById('btn-new-prompt');
     setTooltip(btnNewPrompt, i18n.t('btn_new_prompt'), 'bottom');
+    const btnNewSeries = document.getElementById('btn-new-series');
+    if (btnNewSeries) setTooltip(btnNewSeries, i18n.t('series_new'), 'bottom');
     document.getElementById('btn-new-folder').innerHTML =
       `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -380,6 +383,50 @@
 
     // New folder button
     document.getElementById('btn-new-folder').addEventListener('click', () => openFolderModal());
+
+    // Series tab: list, editor and playback
+    document.getElementById('btn-new-series')?.addEventListener('click', () => openSeriesModal());
+    const seriesListEl = document.getElementById('series-list');
+    seriesListEl?.addEventListener('click', onSeriesListClick);
+    seriesListEl?.addEventListener('dragstart', startSeriesDrag);
+    seriesListEl?.addEventListener('dragover', overSeriesDrag);
+    seriesListEl?.addEventListener('drop', dropSeriesStep);
+    seriesListEl?.addEventListener('dragend', endSeriesDrag);
+
+    document.getElementById('series-steps')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-remove-id]');
+      if (!btn) return;
+      seriesDraftIds = seriesDraftIds.filter(id => id !== btn.dataset.removeId);
+      renderSeriesEditor();
+    });
+    document.getElementById('series-available')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-add-id]');
+      if (!btn) return;
+      seriesDraftIds.push(btn.dataset.addId);
+      renderSeriesEditor();
+    });
+    document.getElementById('btn-series-save')?.addEventListener('click', saveSeriesFromModal);
+    document.getElementById('series-name')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveSeriesFromModal();
+      }
+    });
+
+    document.getElementById('btn-series-insert')?.addEventListener('click', async () => {
+      if (!seriesPlay) return;
+      if (seriesPlay.inserted) advanceSeriesPlay();
+      else await insertSeriesStep();
+    });
+    document.getElementById('btn-series-skip')?.addEventListener('click', () => advanceSeriesPlay());
+    document.getElementById('btn-series-prev')?.addEventListener('click', () => {
+      if (!seriesPlay || seriesPlay.index === 0) return;
+      seriesPlay.index -= 1;
+      seriesPlay.inserted = false;
+      renderSeriesPlay();
+    });
+    document.querySelector('#series-play-modal .modal-close')
+      ?.addEventListener('click', () => { seriesPlay = null; });
     document.getElementById('btn-save-tag')?.addEventListener('click', saveTagFromModal);
     document.getElementById('tag-name-input')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -876,6 +923,7 @@
       renderFolders(),
       renderTagsManager(),
       renderPinned(),
+      renderSeries(),
       renderRecentUsage(),
     ]);
   }
@@ -3020,18 +3068,29 @@
    */
   async function insertPromptIntoPage(promptId) {
     const prompt = await Storage.getPrompt(promptId);
-    if (!prompt) return;
+    if (!prompt) return false;
 
     // Ask the user to fill {{variables}} first, so we only prompt once even
     // if we later fall back to copying.
     const content = await resolvePromptContent(prompt, 'insert');
-    if (content === null) return; // user cancelled
+    if (content === null) return false; // user cancelled
+
+    return insertContentIntoPage(prompt, content);
+  }
+
+  /**
+   * Insert already-resolved content. Shared by the card button and by series
+   * playback, which resolves each step's variables itself.
+   * Returns true when the text reached the page (or the clipboard fallback fired).
+   */
+  async function insertContentIntoPage(prompt, content) {
+    const promptId = prompt.id;
 
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     const tab = tabs[0];
     if (!tab?.id) {
       showToast(i18n.t('toast_error_cannot_insert'), 'error');
-      return;
+      return false;
     }
 
     // Persist usage BEFORE attempting insert. chrome.tabs.sendMessage is async
@@ -3054,7 +3113,7 @@
         showToast(i18n.t('toast_inserted'), 'success');
         // Same as copy: re-rank the list so the just-used prompt moves up
         await refreshAfterUse('insert');
-        return;
+        return true;
       }
     } catch (err) {
       // Expected whenever the page was open before an extension reload, or on
@@ -3088,7 +3147,7 @@
         if (result?.success) {
           showToast(i18n.t('toast_inserted'), 'success');
           await refreshAfterUse('insert');
-          return;
+          return true;
         }
       } catch (scriptErr) {
         console.debug('[PromptVault] executeScript fallback failed:', scriptErr);
@@ -3100,6 +3159,315 @@
     // skipRecordUsage=true because we already recorded usage up front.
     await copyPromptToClipboard(promptId, content, true);
     showToast(i18n.t('toast_fallback_copied'), 'info');
+    return true;
+  }
+
+  // ========== Series (ordered prompt chains) ==========
+
+  let editingSeriesId = null;
+  let seriesDraftIds = [];
+  let seriesPromptCache = [];
+  let seriesDrag = null;      // { seriesId, promptId, target, after }
+  let seriesPlay = null;      // { id, name, steps, index, inserted }
+
+  async function renderSeries() {
+    const container = document.getElementById('series-list');
+    const emptyState = document.getElementById('series-empty');
+    if (!container) return;
+
+    const [seriesList, prompts] = await Promise.all([Storage.getSeries(), Storage.getPrompts()]);
+    const byId = new Map(prompts.map(p => [p.id, p]));
+
+    if (!seriesList.length) {
+      container.innerHTML = '';
+      emptyState?.classList.remove('hidden');
+      return;
+    }
+    emptyState?.classList.add('hidden');
+
+    container.innerHTML = seriesList.map(series => {
+      const steps = (series.promptIds || []).map(id => byId.get(id)).filter(Boolean);
+      const rows = steps.length
+        ? steps.map((prompt, index) => `
+            <li class="series-step" draggable="true" data-prompt-id="${escapeAttr(prompt.id)}">
+              <span class="series-step-index">${index + 1}</span>
+              <span class="series-step-title">${escapeHtml(prompt.title)}</span>
+              ${promptHasVariables(prompt) ? `<span class="prompt-card-status variable">${escapeHtml(i18n.t('card_has_variables'))}</span>` : ''}
+            </li>`).join('')
+        : `<li class="series-step-empty">${escapeHtml(i18n.t('series_no_steps'))}</li>`;
+
+      return `
+        <div class="series-card" data-series-id="${escapeAttr(series.id)}">
+          <div class="series-card-head">
+            <span class="series-name">${escapeHtml(series.name)}</span>
+            <span class="series-count">${steps.length} ${escapeHtml(i18n.t('series_steps_unit'))}</span>
+          </div>
+          <ol class="series-steps">${rows}</ol>
+          <div class="series-card-actions">
+            <button type="button" class="series-btn series-play">${escapeHtml(i18n.t('series_play'))}</button>
+            <button type="button" class="series-btn series-edit">${escapeHtml(i18n.t('series_edit'))}</button>
+            <button type="button" class="series-btn danger series-del">${escapeHtml(i18n.t('series_delete'))}</button>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  async function onSeriesListClick(e) {
+    const card = e.target.closest('.series-card');
+    if (!card) return;
+    const seriesId = card.dataset.seriesId;
+
+    if (e.target.closest('.series-play')) {
+      await startSeries(seriesId);
+      return;
+    }
+    if (e.target.closest('.series-edit')) {
+      await openSeriesModal(seriesId);
+      return;
+    }
+
+    const delBtn = e.target.closest('.series-del');
+    if (delBtn) {
+      // Two-step inline confirm: no extra modal, no accidental deletes
+      if (delBtn.dataset.armed !== '1') {
+        delBtn.dataset.armed = '1';
+        delBtn.textContent = i18n.t('series_delete_confirm');
+        setTimeout(() => {
+          if (!delBtn.isConnected) return;
+          delBtn.dataset.armed = '0';
+          delBtn.textContent = i18n.t('series_delete');
+        }, 3000);
+        return;
+      }
+      await Storage.deleteSeries(seriesId);
+      await renderSeries();
+      showToast(i18n.t('toast_series_deleted'), 'success');
+    }
+  }
+
+  async function openSeriesModal(seriesId = null) {
+    editingSeriesId = seriesId || null;
+    const [seriesList, prompts] = await Promise.all([Storage.getSeries(), Storage.getPrompts()]);
+    seriesPromptCache = prompts;
+    const series = seriesId ? seriesList.find(s => s.id === seriesId) : null;
+    seriesDraftIds = series ? (series.promptIds || []).slice() : [];
+
+    document.getElementById('series-modal-title').textContent =
+      i18n.t(series ? 'series_edit_title' : 'series_new');
+    document.getElementById('series-name').value = series ? series.name : '';
+    renderSeriesEditor();
+    openModal('series-modal');
+    setTimeout(() => document.getElementById('series-name')?.focus(), 0);
+  }
+
+  function renderSeriesEditor() {
+    const stepsEl = document.getElementById('series-steps');
+    const availableEl = document.getElementById('series-available');
+    if (!stepsEl || !availableEl) return;
+    const byId = new Map(seriesPromptCache.map(p => [p.id, p]));
+
+    stepsEl.innerHTML = seriesDraftIds.length
+      ? seriesDraftIds.map((id, index) => {
+          const prompt = byId.get(id);
+          return `<div class="series-edit-step" data-prompt-id="${escapeAttr(id)}">
+            <span class="series-step-index">${index + 1}</span>
+            <span class="series-edit-title">${escapeHtml(prompt ? prompt.title : id)}</span>
+            <button type="button" class="series-step-remove" data-remove-id="${escapeAttr(id)}"
+                    title="${escapeHtml(i18n.t('series_remove_step'))}">&times;</button>
+          </div>`;
+        }).join('')
+      : `<p class="series-edit-empty">${escapeHtml(i18n.t('series_no_steps'))}</p>`;
+
+    const remaining = seriesPromptCache.filter(p => !seriesDraftIds.includes(p.id));
+    availableEl.innerHTML = remaining.length
+      ? remaining.map(p => `<button type="button" class="series-available-item" data-add-id="${escapeAttr(p.id)}">
+            <span class="series-available-title">${escapeHtml(p.title)}</span>
+            <span class="series-available-action">+ ${escapeHtml(i18n.t('series_add_step'))}</span>
+          </button>`).join('')
+      : `<p class="series-edit-empty">${escapeHtml(i18n.t('series_no_prompts'))}</p>`;
+  }
+
+  async function saveSeriesFromModal() {
+    const name = document.getElementById('series-name').value.trim();
+    if (!name) {
+      showToast(i18n.t('toast_series_need_name'), 'error');
+      return;
+    }
+    if (!seriesDraftIds.length) {
+      showToast(i18n.t('toast_series_empty'), 'error');
+      return;
+    }
+
+    const saved = await Storage.saveSeries({
+      id: editingSeriesId || undefined,
+      name,
+      promptIds: seriesDraftIds,
+    });
+    if (!saved) {
+      showToast(i18n.t('toast_series_need_name'), 'error');
+      return;
+    }
+
+    closeAllModals();
+    await renderSeries();
+    showToast(i18n.t('toast_series_saved'), 'success');
+  }
+
+  // ---- drag a step to reorder it (vertical list, so use clientY) ----
+  function startSeriesDrag(e) {
+    const step = e.target.closest('.series-step');
+    const card = e.target.closest('.series-card');
+    if (!step || !card) return;
+    seriesDrag = {
+      seriesId: card.dataset.seriesId,
+      promptId: step.dataset.promptId,
+      target: null,
+      after: true,
+    };
+    step.classList.add('is-dragging');
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', step.dataset.promptId);
+    }
+  }
+
+  function overSeriesDrag(e) {
+    if (!seriesDrag) return;
+    const card = e.target.closest('.series-card');
+    if (!card || card.dataset.seriesId !== seriesDrag.seriesId) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+
+    card.querySelectorAll('.is-drop-before, .is-drop-after')
+      .forEach(el => el.classList.remove('is-drop-before', 'is-drop-after'));
+
+    const step = e.target.closest('.series-step');
+    if (!step) {
+      seriesDrag.target = null;
+      seriesDrag.after = true;
+      return;
+    }
+    const rect = step.getBoundingClientRect();
+    const after = e.clientY > (rect.top + rect.height / 2);
+    step.classList.add(after ? 'is-drop-after' : 'is-drop-before');
+    seriesDrag.target = step.dataset.promptId;
+    seriesDrag.after = after;
+  }
+
+  function endSeriesDrag() {
+    seriesDrag = null;
+    document.querySelectorAll('#series-list .is-dragging')
+      .forEach(el => el.classList.remove('is-dragging'));
+    document.querySelectorAll('#series-list .is-drop-before, #series-list .is-drop-after')
+      .forEach(el => el.classList.remove('is-drop-before', 'is-drop-after'));
+  }
+
+  async function dropSeriesStep(e) {
+    if (!seriesDrag) return;
+    const card = e.target.closest('.series-card');
+    if (!card || card.dataset.seriesId !== seriesDrag.seriesId) return;
+    e.preventDefault();
+
+    const { seriesId, promptId, target, after } = seriesDrag;
+    endSeriesDrag();
+
+    const series = (await Storage.getSeries()).find(s => s.id === seriesId);
+    if (!series) return;
+    const before = (series.promptIds || []).slice();
+    const from = before.indexOf(promptId);
+    if (from === -1) return;
+
+    const order = before.slice();
+    order.splice(from, 1);
+    let insertAt = order.length;
+    if (target) {
+      const idx = order.indexOf(target);
+      if (idx !== -1) insertAt = after ? idx + 1 : idx;
+    }
+    order.splice(insertAt, 0, promptId);
+    if (order.join('\u0000') === before.join('\u0000')) return;
+
+    await Storage.setSeriesPrompts(seriesId, order);
+    await renderSeries();
+  }
+
+  // ---- playback: one step at a time, the user sends before moving on ----
+  async function startSeries(seriesId) {
+    const [seriesList, prompts] = await Promise.all([Storage.getSeries(), Storage.getPrompts()]);
+    const series = seriesList.find(s => s.id === seriesId);
+    if (!series) return;
+    const byId = new Map(prompts.map(p => [p.id, p]));
+    const steps = (series.promptIds || []).map(id => byId.get(id)).filter(Boolean);
+    if (!steps.length) {
+      showToast(i18n.t('toast_series_empty'), 'error');
+      return;
+    }
+
+    seriesPlay = { id: series.id, name: series.name, steps, index: 0, inserted: false };
+    renderSeriesPlay();
+    openModal('series-play-modal');
+  }
+
+  function renderSeriesPlay() {
+    if (!seriesPlay) return;
+    const { steps, index } = seriesPlay;
+    const total = steps.length;
+    const prompt = steps[index];
+    const isLast = index >= total - 1;
+
+    document.getElementById('series-play-title').textContent = seriesPlay.name;
+    document.getElementById('series-play-progress').textContent =
+      i18n.t('series_play_progress', String(index + 1), String(total));
+    document.getElementById('series-play-step-title').textContent = prompt ? prompt.title : '';
+    document.getElementById('series-play-preview').textContent =
+      prompt ? String(prompt.content || '').replace(/\s+/g, ' ').slice(0, 140) : '';
+    document.getElementById('series-play-note').textContent =
+      seriesPlay.inserted ? i18n.t('series_play_note_inserted') : '';
+
+    document.getElementById('btn-series-prev').disabled = index === 0;
+    document.getElementById('btn-series-skip').textContent =
+      isLast ? i18n.t('series_play_done') : i18n.t('series_play_skip');
+    document.getElementById('btn-series-insert').textContent = seriesPlay.inserted
+      ? (isLast ? i18n.t('series_play_done') : i18n.t('series_play_next'))
+      : i18n.t('series_play_insert');
+  }
+
+  function advanceSeriesPlay() {
+    if (!seriesPlay) return;
+    if (seriesPlay.index >= seriesPlay.steps.length - 1) {
+      seriesPlay = null;
+      closeAllModals();
+      showToast(i18n.t('series_play_finished'), 'success');
+      return;
+    }
+    seriesPlay.index += 1;
+    seriesPlay.inserted = false;
+    renderSeriesPlay();
+  }
+
+  async function insertSeriesStep() {
+    if (!seriesPlay) return;
+    const prompt = seriesPlay.steps[seriesPlay.index];
+    if (!prompt) return;
+
+    const content = await resolvePromptContent(prompt, 'insert');
+
+    // The variable dialog resolves through closeAllModals(), which also hides
+    // this playback modal — bring it back before touching its DOM.
+    if (!seriesPlay) return;
+    openModal('series-play-modal');
+
+    if (content === null) return;   // user cancelled the variable dialog
+    if (!seriesPlay) return;
+
+    const ok = await insertContentIntoPage(prompt, content);
+    if (!seriesPlay) return;
+
+    if (ok) {
+      seriesPlay.inserted = true;
+      showToast(i18n.t('toast_series_step_inserted', String(seriesPlay.index + 1)), 'success');
+    }
+    renderSeriesPlay();
   }
 
   async function confirmDelete(type, id) {
