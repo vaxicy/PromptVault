@@ -3244,7 +3244,6 @@ select.pv-select-native {
 .prompt-card.series-mid,
 .prompt-card.series-last {
   margin-top: -5px;
-  padding-left: 18px;
 }
 
 .prompt-card.series-first {
@@ -3261,16 +3260,23 @@ select.pv-select-native {
   border-top-right-radius: 4px;
 }
 
+/* Connector in the gutter left of the cards. It bridges the gap above each
+   step but stops at the last card's bottom, so nothing sticks out. */
 .prompt-card.series-mid::before,
 .prompt-card.series-last::before {
   content: "";
   position: absolute;
-  left: 7px;
+  left: -8px;
   top: -8px;
-  bottom: -8px;
+  bottom: 0;
   width: 2px;
   border-radius: 1px;
   background: rgba(128, 128, 128, 0.45);
+}
+
+/* Only middle steps need to reach down into the next gap */
+.prompt-card.series-mid::before {
+  bottom: -8px;
 }
 
 .prompt-card-series {
