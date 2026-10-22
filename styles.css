@@ -3239,69 +3239,44 @@ select.pv-select-native {
 }
 
 /* ---- Series glued together inside the prompt list ---- */
-/* A series reads as ONE continuous card: the 8px flex gap is cancelled and the
-   neighbouring 1px borders overlap, so the only seam left is a hairline. Only
-   the outer corners stay rounded — the block keeps a single silhouette. */
+/* The 8px gap between cards is negative-margined away for steps 2..n, so a
+   series reads as one block; the rail runs down the left of the steps. */
 .prompt-card.series-mid,
 .prompt-card.series-last {
-  margin-top: -9px;   /* cancel the 8px gap + overlap one border */
+  margin-top: -5px;
+  padding-left: 18px;
 }
 
 .prompt-card.series-first {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 4px;
+  border-bottom-right-radius: 4px;
 }
 
 .prompt-card.series-mid {
-  border-radius: 0;
+  border-radius: 4px;
 }
 
 .prompt-card.series-last {
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
+  border-top-left-radius: 4px;
+  border-top-right-radius: 4px;
 }
 
-/* Left bracket that frames the block: one vertical stroke running the whole
-   block, with short arms at the first and last step (a "[" sitting in the
-   gutter). Drawn per card so it needs no extra wrapper in the DOM. */
-.prompt-card.series-first::before,
 .prompt-card.series-mid::before,
 .prompt-card.series-last::before {
   content: "";
   position: absolute;
-  left: -7px;
-  top: 0;
-  bottom: 0;
+  left: 7px;
+  top: -8px;
+  bottom: -8px;
   width: 2px;
-  background: rgba(128, 128, 128, 0.55);
+  border-radius: 1px;
+  background: rgba(128, 128, 128, 0.45);
 }
 
-/* keep the stroke clear of the rounded outer corners */
-.prompt-card.series-first::before {
-  top: 6px;
-}
-
+/* The rail reaches up into the gap above each step, but must not hang below
+   the last one — that used to look like a stray stub. */
 .prompt-card.series-last::before {
-  bottom: 6px;
-}
-
-/* the two arms of the bracket */
-.prompt-card.series-first::after,
-.prompt-card.series-last::after {
-  content: "";
-  position: absolute;
-  left: -7px;
-  width: 7px;
-  height: 2px;
-  background: rgba(128, 128, 128, 0.55);
-}
-
-.prompt-card.series-first::after {
-  top: 6px;
-}
-
-.prompt-card.series-last::after {
-  bottom: 6px;
+  bottom: 0;
 }
 
 .prompt-card-series {
