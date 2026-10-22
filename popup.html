@@ -267,6 +267,12 @@
           </select>
         </div>
         <div class="form-group">
+          <label for="prompt-series">所属系列</label>
+          <select id="prompt-series">
+            <option value="">不加入系列</option>
+          </select>
+        </div>
+        <div class="form-group">
           <label for="prompt-tags">标签</label>
           <div id="tags-container" class="tags-container">
             <div id="tags-list" class="tags-list"></div>
@@ -386,6 +392,7 @@
       <div class="modal-footer">
         <button id="btn-series-prev" class="secondary-btn" data-i18n="series_play_prev">上一步</button>
         <button id="btn-series-skip" class="secondary-btn" data-i18n="series_play_skip">跳过</button>
+        <button id="btn-series-copy" class="secondary-btn" data-i18n="btn_copy_short">复制</button>
         <button id="btn-series-insert" class="primary-btn" data-i18n="series_play_insert">插入</button>
       </div>
     </div>

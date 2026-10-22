@@ -264,11 +264,19 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     const prompt = data.prompts.find(p => p.id === id);
     if (!prompt) return;
 
+    // A series moves as one unit: every member gets the *same* new sortOrder,
+    // so the group keeps its place and stays internally ordered by the series.
+    const series = (data.series || []).find(s => (s.promptIds || []).includes(id));
+    const targets = series
+      ? data.prompts.filter(p => (series.promptIds || []).includes(p.id))
+      : [prompt];
+
     const orders = data.prompts
       .map(p => p.sortOrder)
       .filter(v => Number.isFinite(v));
     // Negative values form the promotion stack, always above drag order (0..N).
-    prompt.sortOrder = orders.length ? Math.min(...orders) - 1 : -1;
+    const nextOrder = orders.length ? Math.min(...orders) - 1 : -1;
+    targets.forEach(p => { p.sortOrder = nextOrder; });
     await saveAll(data);
   }
 
@@ -290,11 +298,22 @@ if (typeof window.PromptVaultStorage === 'undefined') {
   async function togglePin(id) {
     const data = await getAll();
     const prompt = data.prompts.find(p => p.id === id);
-    if (prompt) {
-      prompt.pinned = !prompt.pinned;
-      prompt.updatedAt = Date.now();
-      await saveAll(data);
-    }
+    if (!prompt) return null;
+
+    // Pinning one step of a series pins the whole series, otherwise the group
+    // would end up half inside the pinned section.
+    const pinned = !prompt.pinned;
+    const series = (data.series || []).find(s => (s.promptIds || []).includes(id));
+    const targets = series
+      ? data.prompts.filter(p => (series.promptIds || []).includes(p.id))
+      : [prompt];
+    const now = Date.now();
+    targets.forEach(p => {
+      p.pinned = pinned;
+      p.updatedAt = now;
+    });
+
+    await saveAll(data);
     return prompt;
   }
 
@@ -593,6 +612,8 @@ if (typeof window.PromptVaultStorage === 'undefined') {
       data.series.push(target);
     }
 
+    // One prompt, one series: whatever this series claims leaves the others
+    claimPromptsForSeries(data, target.id, promptIds);
     await saveAll(data);
     return target;
   }
@@ -624,6 +645,7 @@ if (typeof window.PromptVaultStorage === 'undefined') {
 
     series.promptIds = next;
     series.updatedAt = Date.now();
+    claimPromptsForSeries(data, seriesId, next);
     await saveAll(data);
     return { ok: true, series };
   }
@@ -632,6 +654,92 @@ if (typeof window.PromptVaultStorage === 'undefined') {
   function stripPromptFromSeries(data, promptId) {
     (data.series || []).forEach(series => {
       series.promptIds = (series.promptIds || []).filter(id => id !== promptId);
+    });
+  }
+
+  /**
+   * A prompt belongs to at most ONE series, so claiming ids for a series means
+   * removing them from every other series (the "move" semantics in the UI).
+   */
+  function claimPromptsForSeries(data, keepSeriesId, ids) {
+    const claimed = new Set(ids || []);
+    (data.series || []).forEach(series => {
+      if (series.id === keepSeriesId) return;
+      series.promptIds = (series.promptIds || []).filter(id => !claimed.has(id));
+    });
+  }
+
+  /**
+   * One-off repair for legacy data where a prompt ended up in several series.
+   * The newest series keeps the step; older ones lose it. Idempotent.
+   * Returns how many duplicate steps were removed.
+   */
+  async function normalizeSeriesOwnership() {
+    const data = await getAll();
+    const list = Array.isArray(data.series) ? data.series.slice() : [];
+    if (!list.length) return 0;
+
+    const ordered = list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const claimed = new Set();
+    let removed = 0;
+
+    ordered.forEach(series => {
+      const kept = [];
+      (series.promptIds || []).forEach(id => {
+        if (claimed.has(id)) {
+          removed += 1;
+          return;
+        }
+        claimed.add(id);
+        kept.push(id);
+      });
+      series.promptIds = kept;
+    });
+
+    if (removed) await saveAll(data);
+    return removed;
+  }
+
+  /**
+   * Move a prompt into a series (or out of every series when seriesId is empty).
+   */
+  async function setPromptSeries(promptId, seriesId) {
+    const data = await getAll();
+    const prompt = (data.prompts || []).find(p => p.id === promptId);
+    if (!prompt) return false;
+
+    (data.series || []).forEach(series => {
+      series.promptIds = (series.promptIds || []).filter(id => id !== promptId);
+    });
+
+    if (seriesId) {
+      const target = (data.series || []).find(s => s.id === seriesId);
+      if (!target) return false;
+      target.promptIds = (target.promptIds || []).concat(promptId);
+      target.updatedAt = Date.now();
+    }
+
+    await saveAll(data);
+    return true;
+  }
+
+  /**
+   * Series whose name matches a query — plain substring, plus pinyin initials
+   * for ASCII queries, mirroring how prompts are searched.
+   */
+  async function searchSeries(query) {
+    const q = normalizeSearchText(query);
+    if (!q) return [];
+
+    const ascii = isAsciiQueryTerm(q);
+    const list = await getSeries();
+    return list.filter(series => {
+      const name = normalizeSearchText(series.name);
+      if (!name) return false;
+      if (name.includes(q)) return true;
+      if (!ascii) return false;
+      const initials = toPinyinInitials(series.name);
+      return Boolean(initials) && initials.includes(q);
     });
   }
 
@@ -1080,6 +1188,9 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     saveSeries,
     deleteSeries,
     setSeriesPrompts,
+    setPromptSeries,
+    searchSeries,
+    normalizeSeriesOwnership,
     exportData,
     importData,
     getSettings,

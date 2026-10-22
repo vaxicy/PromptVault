@@ -117,6 +117,8 @@
   await i18n.loadLocale();
   applyTranslations();
   await Storage.init();
+  // Legacy data may have a prompt in several series; keep only the newest one.
+  await Storage.normalizeSeriesOwnership();
   await loadSettings();
   await loadAllTags();
   initTagInput();
@@ -419,6 +421,20 @@
       else await insertSeriesStep();
     });
     document.getElementById('btn-series-skip')?.addEventListener('click', () => advanceSeriesPlay());
+    document.getElementById('btn-series-copy')?.addEventListener('click', async () => {
+      if (!seriesPlay) return;
+      const prompt = seriesPlay.steps[seriesPlay.index];
+      if (!prompt) return;
+
+      const content = await resolvePromptContent(prompt, 'copy');
+      // The variable dialog closes every modal — bring playback back first
+      if (!seriesPlay) return;
+      openModal('series-play-modal');
+      if (content === null) return;
+
+      await copyPromptToClipboard(prompt.id, content, false);
+      if (seriesPlay) renderSeriesPlay();
+    });
     document.getElementById('btn-series-prev')?.addEventListener('click', () => {
       if (!seriesPlay || seriesPlay.index === 0) return;
       seriesPlay.index -= 1;
@@ -1751,6 +1767,7 @@
     const query = document.getElementById('search-input').value.trim();
     const folders = await Storage.getFolders();
     const searchTerms = getSearchTerms(query);
+    await refreshSeriesIndex();
 
     if (!prompts) {
       prompts = await getBasePrompts();
@@ -1758,6 +1775,8 @@
 
     if (query) {
       prompts = Storage.filterAndRankPrompts(prompts, query, { folders });
+      // A series name may match even when no step text does
+      prompts = await augmentWithSeriesMatches(prompts, query);
     }
 
     if (prompts.length === 0) {
@@ -1788,12 +1807,15 @@
     if (!query && !shouldRenderGrouped) {
       prompts.sort(comparePromptsByCurrentSort);
     }
+    // Series stay adjacent in every mode: the block lands at its best member
+    prompts = arrangeBySeries(prompts);
 
     updateSearchContext(prompts.length, query, folders);
 
     // Delegate to grouped renderer if in grouped mode
     if (shouldRenderGrouped) {
       await renderPromptsGrouped(container, emptyState, prompts);
+      bindSeriesChips(container);
       return;
     }
 
@@ -1812,7 +1834,7 @@
 
       if (isBatchMode) {
         return `
-          <div class="prompt-card ${isSelected ? 'selected' : ''}" data-id="${prompt.id}" data-batch-select="true">
+          <div class="prompt-card${seriesCardClass(prompt.id)} ${isSelected ? 'selected' : ''}" data-id="${prompt.id}" data-batch-select="true">
             <div class="batch-checkbox">
               <input type="checkbox" ${isSelected ? 'checked' : ''} data-id="${prompt.id}">
             </div>
@@ -1822,6 +1844,7 @@
               </div>
               <div class="prompt-card-preview">${snippetHtml}</div>
               <div class="prompt-card-meta">
+                ${seriesChipHtml(prompt.id)}
                 <span class="prompt-card-folder" style="border-left: 3px solid ${folderColor}">${escapeHtml(folderName)}</span>
                 ${statusChipsHtml}
                 ${tagsHtml}
@@ -1831,7 +1854,7 @@
         `;
       } else {
         return `
-          <div class="prompt-card" data-id="${prompt.id}">
+          <div class="prompt-card${seriesCardClass(prompt.id)}" data-id="${prompt.id}">
             <div class="prompt-card-header">
               <div class="prompt-card-title">${titleHtml}</div>
               <div class="prompt-card-actions">
@@ -1864,6 +1887,7 @@
             </div>
             <div class="prompt-card-preview">${snippetHtml}</div>
             <div class="prompt-card-meta">
+              ${seriesChipHtml(prompt.id)}
               <span class="prompt-card-folder" style="border-left: 3px solid ${folderColor}">${escapeHtml(folderName)}</span>
               ${statusChipsHtml}
               ${prompt.usageCount > 0 ? `<span class="prompt-card-usage">${i18n.t('usage_stats', prompt.usageCount, formatRelativeTime(prompt.lastUsedAt))}</span>` : ''}
@@ -1924,6 +1948,8 @@
         });
       });
     }
+
+    bindSeriesChips(container);
 
     // Add tag click handlers for filtering
     container.querySelectorAll('.prompt-card-tag').forEach(tag => {
@@ -2006,6 +2032,8 @@
       const groupPrompts = groups[fid];
       if (!groupPrompts || groupPrompts.length === 0) return '';
       groupPrompts.sort((a, b) => comparePromptsBySortMode(a, b, getGroupPromptSortMode()));
+      // Inside a folder block, a series still stays together
+      const orderedGroup = arrangeBySeries(groupPrompts);
 
       const folder = folderMap[fid];
       const folderName = folder && folder.id !== 'default' ? escapeHtml(folder.name) : i18n.t('folder_uncategorized');
@@ -2014,14 +2042,14 @@
         ? `${groupPrompts.length} 条`
         : `${groupPrompts.length} item${groupPrompts.length === 1 ? '' : 's'}`;
 
-      const cardsHtml = groupPrompts.map(prompt => {
+      const cardsHtml = orderedGroup.map(prompt => {
         const isSelected = selectedPromptIds.has(prompt.id);
         const tagsHtml = (prompt.tags && prompt.tags.length > 0)
           ? prompt.tags.map(tag => `<span class="prompt-card-tag" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</span>`).join('')
           : '';
         if (isBatchMode) {
           return `
-            <div class="prompt-card ${isSelected ? 'selected' : ''}" data-id="${prompt.id}" data-batch-select="true">
+            <div class="prompt-card${seriesCardClass(prompt.id)} ${isSelected ? 'selected' : ''}" data-id="${prompt.id}" data-batch-select="true">
               <div class="batch-checkbox">
                 <input type="checkbox" ${isSelected ? 'checked' : ''} data-id="${prompt.id}">
               </div>
@@ -2031,6 +2059,7 @@
                 </div>
                 <div class="prompt-card-preview">${escapeHtml((prompt.content || '').substring(0, 150))}${(prompt.content || '').length > 150 ? '...' : ''}</div>
                 <div class="prompt-card-meta">
+                  ${seriesChipHtml(prompt.id)}
                   ${renderPromptStatusChips(prompt)}
                   ${tagsHtml}
                 </div>
@@ -2039,7 +2068,7 @@
           `;
         } else {
           return `
-            <div class="prompt-card" data-id="${prompt.id}">
+            <div class="prompt-card${seriesCardClass(prompt.id)}" data-id="${prompt.id}">
               <div class="prompt-card-header">
                 <div class="prompt-card-title">${escapeHtml(prompt.title)}</div>
                 <div class="prompt-card-actions">
@@ -2072,6 +2101,7 @@
               </div>
               <div class="prompt-card-preview">${escapeHtml((prompt.content || '').substring(0, 150))}${(prompt.content || '').length > 150 ? '...' : ''}</div>
               <div class="prompt-card-meta">
+                ${seriesChipHtml(prompt.id)}
                 ${renderPromptStatusChips(prompt)}
                 ${prompt.usageCount > 0 ? `<span class="prompt-card-usage">${i18n.t('usage_stats', prompt.usageCount, formatRelativeTime(prompt.lastUsedAt))}</span>` : ''}
                 ${renderClickHint()}
@@ -2278,6 +2308,20 @@
           // Dropped past the last card — land at the end of this group
           container.appendChild(draggedCard);
         }
+      }
+
+      // A series drags as one unit: park its remaining members right after the
+      // dragged card, in series order, so the group never ends up split.
+      const dragMeta = seriesIndex.get(draggedId);
+      if (dragMeta && draggedCard) {
+        let anchor = draggedCard;
+        dragMeta.members.forEach(id => {
+          if (id === draggedId) return;
+          const card = container.querySelector(`[data-id="${CSS.escape(id)}"]`);
+          if (!card || !container.contains(card)) return;
+          container.insertBefore(card, anchor.nextSibling);
+          anchor = card;
+        });
       }
 
       // Collect new order from DOM
@@ -2874,6 +2918,15 @@
       setTags([]);
     }
 
+    // Series picker: a prompt belongs to at most one series
+    const seriesLabel = document.querySelector('[for="prompt-series"]');
+    if (seriesLabel) seriesLabel.textContent = i18n.t('label_series');
+    const seriesList = await Storage.getSeries();
+    const currentSeries = promptId
+      ? seriesList.find(s => (s.promptIds || []).includes(promptId))
+      : null;
+    await refreshPromptSeriesSelect(currentSeries ? currentSeries.id : '');
+
     openModal('prompt-modal');
     // Ensure tag suggestions render immediately when modal opens
     renderAvailableTags();
@@ -2926,6 +2979,10 @@
     }
 
     await Storage.savePrompt(prompt);
+
+    // Series membership is stored on the series, not the prompt
+    const seriesSelect = document.getElementById('prompt-series');
+    await Storage.setPromptSeries(prompt.id, seriesSelect ? seriesSelect.value : '');
 
     if (previousVersion) {
       pushUndo({
@@ -3164,6 +3221,138 @@
 
   // ========== Series (ordered prompt chains) ==========
 
+  // promptId -> { seriesId, name, index, total, members }. Rebuilt on every
+  // list render so cards can show their series badge without extra queries.
+  let seriesIndex = new Map();
+
+  async function refreshSeriesIndex() {
+    const seriesList = await Storage.getSeries();
+    seriesIndex = new Map();
+    seriesList.forEach(series => {
+      const ids = series.promptIds || [];
+      ids.forEach((id, i) => {
+        seriesIndex.set(id, {
+          seriesId: series.id,
+          name: series.name,
+          index: i,
+          total: ids.length,
+          members: ids,
+        });
+      });
+    });
+    return seriesIndex;
+  }
+
+  /** Extra classes that visually glue a series together in the list. */
+  function seriesCardClass(promptId) {
+    const meta = seriesIndex.get(promptId);
+    if (!meta) return '';
+    let cls = ' is-series';
+    if (meta.index === 0) cls += ' series-first';
+    if (meta.index === meta.total - 1) cls += ' series-last';
+    return cls;
+  }
+
+  function seriesChipHtml(promptId) {
+    const meta = seriesIndex.get(promptId);
+    if (!meta) return '';
+    const label = meta.index === 0
+      ? `${meta.name} ${meta.index + 1}/${meta.total}`
+      : `${meta.index + 1}/${meta.total}`;
+    return `<span class="prompt-card-series" data-series-id="${escapeAttr(meta.seriesId)}"
+                  ${tooltipAttrs(meta.name)}>${escapeHtml(label)}</span>`;
+  }
+
+  /**
+   * Pull series members together: the block sits where its best-ranked member
+   * lands, and the inside order follows the series, not the sort mode.
+   */
+  function arrangeBySeries(list) {
+    if (!seriesIndex.size) return list;
+    const byId = new Map(list.map(p => [p.id, p]));
+    const emitted = new Set();
+    const out = [];
+
+    list.forEach(prompt => {
+      if (emitted.has(prompt.id)) return;
+      const meta = seriesIndex.get(prompt.id);
+      if (!meta) {
+        emitted.add(prompt.id);
+        out.push(prompt);
+        return;
+      }
+      meta.members.forEach(id => {
+        const member = byId.get(id);
+        if (!member || emitted.has(id)) return;
+        emitted.add(id);
+        out.push(member);
+      });
+      emitted.add(prompt.id);
+    });
+    return out;
+  }
+
+  /**
+   * Series-name search: matching series drag all their steps into the results
+   * (folder filters are ignored on purpose, otherwise a hit could stay hidden).
+   */
+  async function augmentWithSeriesMatches(list, query) {
+    const matched = await Storage.searchSeries(query);
+    if (!matched.length) return list;
+
+    const all = await Storage.getPrompts();
+    const byId = new Map(all.map(p => [p.id, p]));
+    const present = new Set(list.map(p => p.id));
+    const extra = [];
+
+    matched.forEach(series => {
+      (series.promptIds || []).forEach(id => {
+        const prompt = byId.get(id);
+        if (!prompt || present.has(id)) return;
+        present.add(id);
+        extra.push(prompt);
+      });
+    });
+
+    return extra.length ? list.concat(extra) : list;
+  }
+
+  function bindSeriesChips(container) {
+    container.querySelectorAll('.prompt-card-series').forEach(chip => {
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        focusSeries(chip.dataset.seriesId);
+      });
+    });
+  }
+
+  /** Jump from a card badge to the series it belongs to. */
+  async function focusSeries(seriesId) {
+    switchTab('series');
+    // switchTab() renders in the background — make sure the card exists first
+    await renderSeries();
+    const card = document.querySelector(`.series-card[data-series-id="${CSS.escape(seriesId)}"]`);
+    if (!card) return;
+    card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    card.classList.add('is-flash');
+    setTimeout(() => card.classList.remove('is-flash'), 1500);
+  }
+
+  /** Jump from a series step back to the prompt card. */
+  async function focusPromptInList(promptId) {
+    switchTab('prompts');
+    // switchTab() renders in the background — make sure the card exists first
+    await renderPrompts();
+    const card = document.querySelector(`#prompts-list .prompt-card[data-id="${CSS.escape(promptId)}"]`);
+    if (!card) {
+      showToast(i18n.t('series_step_hidden'), 'info');
+      return;
+    }
+    card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    card.classList.add('is-flash');
+    setTimeout(() => card.classList.remove('is-flash'), 1500);
+  }
+
   let editingSeriesId = null;
   let seriesDraftIds = [];
   let seriesPromptCache = [];
@@ -3217,6 +3406,13 @@
     if (!card) return;
     const seriesId = card.dataset.seriesId;
 
+    // Clicking a step jumps back to that prompt in the list
+    const step = e.target.closest('.series-step');
+    if (step) {
+      await focusPromptInList(step.dataset.promptId);
+      return;
+    }
+
     if (e.target.closest('.series-play')) {
       await startSeries(seriesId);
       return;
@@ -3243,6 +3439,17 @@
       await renderSeries();
       showToast(i18n.t('toast_series_deleted'), 'success');
     }
+  }
+
+  /** Fill the editor's "series" dropdown (single choice + "none"). */
+  async function refreshPromptSeriesSelect(selectedId = '') {
+    const select = document.getElementById('prompt-series');
+    if (!select) return;
+    const seriesList = await Storage.getSeries();
+    select.innerHTML =
+      `<option value="">${escapeHtml(i18n.t('series_none'))}</option>` +
+      seriesList.map(s => `<option value="${escapeAttr(s.id)}">${escapeHtml(s.name)}</option>`).join('');
+    select.value = seriesList.some(s => s.id === selectedId) ? selectedId : '';
   }
 
   async function openSeriesModal(seriesId = null) {
