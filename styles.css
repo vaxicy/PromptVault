@@ -3243,6 +3243,25 @@ select.pv-select-native {
   border: 1px solid var(--border-color);
   border-radius: 6px;
   font-size: 12px;
+  cursor: grab;
+  user-select: none;
+}
+
+.series-edit-step:active {
+  cursor: grabbing;
+}
+
+.series-edit-step.is-dragging {
+  opacity: 0.4;
+}
+
+/* vertical list: mark the edge the row will land on */
+.series-edit-step.is-drop-before {
+  box-shadow: 0 -2px 0 0 var(--accent-primary);
+}
+
+.series-edit-step.is-drop-after {
+  box-shadow: 0 2px 0 0 var(--accent-primary);
 }
 
 .series-edit-title {

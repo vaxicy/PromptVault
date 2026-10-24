@@ -421,6 +421,13 @@
       seriesDraftIds = seriesDraftIds.filter(id => id !== btn.dataset.removeId);
       renderSeriesEditor();
     });
+
+    // Drag the rows to reorder the steps without removing and re-adding them
+    const seriesStepsEl = document.getElementById('series-steps');
+    seriesStepsEl?.addEventListener('dragstart', onSeriesEditDragStart);
+    seriesStepsEl?.addEventListener('dragover', onSeriesEditDragOver);
+    seriesStepsEl?.addEventListener('drop', onSeriesEditDrop);
+    seriesStepsEl?.addEventListener('dragend', endSeriesEditDrag);
     document.getElementById('series-available')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-add-id]');
       if (!btn) return;
@@ -3392,6 +3399,7 @@
   let seriesDraftIds = [];
   let seriesPromptCache = [];
   let seriesDrag = null;      // { seriesId, promptId, target, after }
+  let seriesEditDrag = null;  // { id, target, after } — reordering inside the modal
   let seriesPlay = null;      // { id, name, steps, index, inserted }
 
   async function renderSeries() {
@@ -3594,7 +3602,7 @@
     stepsEl.innerHTML = seriesDraftIds.length
       ? seriesDraftIds.map((id, index) => {
           const prompt = byId.get(id);
-          return `<div class="series-edit-step" data-prompt-id="${escapeAttr(id)}">
+          return `<div class="series-edit-step" draggable="true" data-prompt-id="${escapeAttr(id)}">
             <span class="series-step-index">${index + 1}</span>
             <span class="series-edit-title">${escapeHtml(prompt ? prompt.title : id)}</span>
             <button type="button" class="series-step-remove" data-remove-id="${escapeAttr(id)}"
@@ -3648,6 +3656,73 @@
     exitBatchMode();
     await renderAll();
     showToast(i18n.t('batch_series_added', picked.length), 'success');
+  }
+
+  // ---- drag steps around inside the editor (the list is vertical) ----
+  function onSeriesEditDragStart(e) {
+    const step = e.target.closest('.series-edit-step');
+    if (!step) return;
+    seriesEditDrag = { id: step.dataset.promptId, target: null, after: false };
+    step.classList.add('is-dragging');
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', step.dataset.promptId);
+    }
+  }
+
+  function onSeriesEditDragOver(e) {
+    if (!seriesEditDrag) return;
+    const container = document.getElementById('series-steps');
+    if (!container || !container.contains(e.target)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+
+    container.querySelectorAll('.is-drop-before, .is-drop-after')
+      .forEach(el => el.classList.remove('is-drop-before', 'is-drop-after'));
+
+    const step = e.target.closest('.series-edit-step');
+    if (!step) {
+      // below the last row -> append at the end
+      seriesEditDrag.target = null;
+      seriesEditDrag.after = true;
+      return;
+    }
+    const rect = step.getBoundingClientRect();
+    const after = e.clientY > (rect.top + rect.height / 2);
+    step.classList.add(after ? 'is-drop-after' : 'is-drop-before');
+    seriesEditDrag.target = step.dataset.promptId;
+    seriesEditDrag.after = after;
+  }
+
+  function endSeriesEditDrag() {
+    seriesEditDrag = null;
+    document.querySelectorAll('#series-steps .is-dragging')
+      .forEach(el => el.classList.remove('is-dragging'));
+    document.querySelectorAll('#series-steps .is-drop-before, #series-steps .is-drop-after')
+      .forEach(el => el.classList.remove('is-drop-before', 'is-drop-after'));
+  }
+
+  function onSeriesEditDrop(e) {
+    if (!seriesEditDrag) return;
+    e.preventDefault();
+    const { id, target, after } = seriesEditDrag;
+    endSeriesEditDrag();
+    if (target === id) return;
+
+    const from = seriesDraftIds.indexOf(id);
+    if (from === -1) return;
+    const order = seriesDraftIds.slice();
+    order.splice(from, 1);
+
+    let insertAt = order.length;   // no target -> end of the list
+    if (target) {
+      const targetIndex = order.indexOf(target);
+      if (targetIndex !== -1) insertAt = after ? targetIndex + 1 : targetIndex;
+    }
+    order.splice(insertAt, 0, id);
+
+    seriesDraftIds = order;
+    renderSeriesEditor();
   }
 
   async function saveSeriesFromModal() {
