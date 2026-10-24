@@ -428,9 +428,18 @@
     seriesStepsEl?.addEventListener('dragover', onSeriesEditDragOver);
     seriesStepsEl?.addEventListener('drop', onSeriesEditDrop);
     seriesStepsEl?.addEventListener('dragend', endSeriesEditDrag);
+
+    // The "add prompt" list is a drag source too (and a drop target to remove)
+    const seriesAvailableEl = document.getElementById('series-available');
+    seriesAvailableEl?.addEventListener('dragstart', onSeriesAvailableDragStart);
+    seriesAvailableEl?.addEventListener('dragover', onSeriesAvailableDragOver);
+    seriesAvailableEl?.addEventListener('drop', onSeriesAvailableDrop);
+    seriesAvailableEl?.addEventListener('dragend', endSeriesEditDrag);
     document.getElementById('series-available')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-add-id]');
       if (!btn) return;
+      // A drag also fires a click on the detached row afterwards — never add twice
+      if (seriesDraftIds.includes(btn.dataset.addId)) return;
       seriesDraftIds.push(btn.dataset.addId);
       renderSeriesEditor();
     });
@@ -3613,7 +3622,7 @@
 
     const remaining = seriesPromptCache.filter(p => !seriesDraftIds.includes(p.id));
     availableEl.innerHTML = remaining.length
-      ? remaining.map(p => `<button type="button" class="series-available-item" data-add-id="${escapeAttr(p.id)}">
+      ? remaining.map(p => `<button type="button" class="series-available-item" draggable="true" data-add-id="${escapeAttr(p.id)}">
             <span class="series-available-title">${escapeHtml(p.title)}</span>
             <span class="series-available-action">+ ${escapeHtml(i18n.t('series_add_step'))}</span>
           </button>`).join('')
@@ -3659,15 +3668,28 @@
   }
 
   // ---- drag steps around inside the editor (the list is vertical) ----
+  // `from` says where the row came from: 'steps' (reorder / drag out to remove)
+  // or 'available' (drag up to insert at the dropped position).
+  function beginSeriesEditDrag(e, source, id) {
+    seriesEditDrag = { id, from: source, target: null, after: false };
+    const row = e.target.closest('.series-edit-step, .series-available-item');
+    if (row) row.classList.add('is-dragging');
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', id);
+    }
+  }
+
   function onSeriesEditDragStart(e) {
     const step = e.target.closest('.series-edit-step');
     if (!step) return;
-    seriesEditDrag = { id: step.dataset.promptId, target: null, after: false };
-    step.classList.add('is-dragging');
-    if (e.dataTransfer) {
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', step.dataset.promptId);
-    }
+    beginSeriesEditDrag(e, 'steps', step.dataset.promptId);
+  }
+
+  function onSeriesAvailableDragStart(e) {
+    const item = e.target.closest('.series-available-item');
+    if (!item) return;
+    beginSeriesEditDrag(e, 'available', item.dataset.addId);
   }
 
   function onSeriesEditDragOver(e) {
@@ -3696,23 +3718,40 @@
 
   function endSeriesEditDrag() {
     seriesEditDrag = null;
-    document.querySelectorAll('#series-steps .is-dragging')
+    document.querySelectorAll('.series-edit-step.is-dragging, .series-available-item.is-dragging')
       .forEach(el => el.classList.remove('is-dragging'));
-    document.querySelectorAll('#series-steps .is-drop-before, #series-steps .is-drop-after')
+    document.querySelectorAll('.is-drop-before, .is-drop-after')
       .forEach(el => el.classList.remove('is-drop-before', 'is-drop-after'));
+    document.getElementById('series-available')?.classList.remove('is-drop-target');
   }
 
   function onSeriesEditDrop(e) {
     if (!seriesEditDrag) return;
     e.preventDefault();
-    const { id, target, after } = seriesEditDrag;
+    const { id, from, target, after } = seriesEditDrag;
     endSeriesEditDrag();
     if (target === id) return;
 
-    const from = seriesDraftIds.indexOf(id);
-    if (from === -1) return;
+    // Dragged up from "添加提示词": insert at the dropped position
+    if (from === 'available') {
+      if (seriesDraftIds.includes(id)) return;   // already a step
+      const order = seriesDraftIds.slice();
+      let insertAt = order.length;
+      if (target) {
+        const targetIndex = order.indexOf(target);
+        if (targetIndex !== -1) insertAt = after ? targetIndex + 1 : targetIndex;
+      }
+      order.splice(insertAt, 0, id);
+      seriesDraftIds = order;
+      renderSeriesEditor();
+      return;
+    }
+
+    // Dragged within the steps: reorder
+    const current = seriesDraftIds.indexOf(id);
+    if (current === -1) return;
     const order = seriesDraftIds.slice();
-    order.splice(from, 1);
+    order.splice(current, 1);
 
     let insertAt = order.length;   // no target -> end of the list
     if (target) {
@@ -3722,6 +3761,26 @@
     order.splice(insertAt, 0, id);
 
     seriesDraftIds = order;
+    renderSeriesEditor();
+  }
+
+  // ---- dragging a step back onto the list below removes it ----
+  function onSeriesAvailableDragOver(e) {
+    if (!seriesEditDrag || seriesEditDrag.from !== 'steps') return;
+    const container = document.getElementById('series-available');
+    if (!container || !container.contains(e.target)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    container.classList.add('is-drop-target');
+  }
+
+  function onSeriesAvailableDrop(e) {
+    if (!seriesEditDrag || seriesEditDrag.from !== 'steps') return;
+    e.preventDefault();
+    const id = seriesEditDrag.id;
+    endSeriesEditDrag();
+    if (!seriesDraftIds.includes(id)) return;
+    seriesDraftIds = seriesDraftIds.filter(item => item !== id);
     renderSeriesEditor();
   }
 

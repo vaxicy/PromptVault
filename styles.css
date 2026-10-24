@@ -3298,7 +3298,23 @@ select.pv-select-native {
   font-family: inherit;
   font-size: 12px;
   text-align: left;
-  cursor: pointer;
+  cursor: grab;
+  user-select: none;
+}
+
+.series-available-item:active {
+  cursor: grabbing;
+}
+
+.series-available-item.is-dragging {
+  opacity: 0.4;
+}
+
+/* Dropping a step back onto the list removes it from the series */
+.series-available.is-drop-target {
+  outline: 2px dashed var(--accent-primary);
+  outline-offset: 2px;
+  border-radius: 8px;
 }
 
 .series-available-item:hover {
