@@ -35,7 +35,7 @@ $Translations = @{
     VarCancel = "取消"; VarInsert = "插入"
     VarCards = @(
       @("doc", "变量模板", "用 {{主题}} 这样的占位符代替每次要换的内容。", "变量名支持中文。"),
-      @("tag", "关键词一键填入", "常用值存成关键词，填变量时点一下即填入。", "每个变量最多 8 个，可随时增删改。"),
+      @("tag", "关键词一键填入", "常用值存成关键词，填变量时点一下即填入。", "数量不限，可随时增删改。"),
       @("folder", "每条提示词独立", "关键词跟着提示词走，同名变量互不影响。", "导出、回收站还原都会带上。")
     )
   }
@@ -61,7 +61,7 @@ $Translations = @{
     VarCancel = "Cancel"; VarInsert = "Insert"
     VarCards = @(
       @("doc", "Variable templates", "Use {{topic}} for the parts that change.", "Variable names can be Chinese."),
-      @("tag", "One-click keywords", "Save frequent values as keywords.", "Fill them in with one tap (up to 8 each)."),
+      @("tag", "One-click keywords", "Save frequent values as keywords.", "Fill them in with one tap, as many as you like."),
       @("folder", "Per-prompt keywords", "Keywords belong to their own prompt.", "Exported and restored with it.")
     )
   }

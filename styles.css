@@ -871,7 +871,16 @@ body {
   padding: 12px;
   overflow-y: auto;
   min-height: 0;
-  scrollbar-gutter: stable;
+  /* Long content (e.g. a variable with many keywords) scrolls, but the bar is
+     hidden so the dialog keeps a clean edge. No reserved gutter either. */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  scrollbar-gutter: auto;
+}
+
+.modal-body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 
 .modal-footer {

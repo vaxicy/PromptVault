@@ -831,11 +831,13 @@ if (typeof window.PromptVaultStorage === 'undefined') {
   // on the prompt itself (`prompt.variablePresets`), so every prompt keeps its
   // own set: { variableName: [keyword, ...] }.
   //
+  // No per-variable cap: the dialog scrolls the chip row instead of refusing
+  // input.
+  //
   // Older builds kept a single global map in `settings.variablePresets`; a
   // prompt without its own map still falls back to it, so keywords typed back
   // then are not lost. The fallback stops as soon as the prompt stores its own
   // list (even an empty one).
-  const MAX_VARIABLE_PRESETS = 8;
 
   function normalizePresetList(list) {
     if (!Array.isArray(list)) return [];
@@ -847,7 +849,7 @@ if (typeof window.PromptVaultStorage === 'undefined') {
       seen.add(value);
       result.push(value);
     });
-    return result.slice(0, MAX_VARIABLE_PRESETS);
+    return result;
   }
 
   function normalizePresetMap(stored) {
@@ -908,7 +910,6 @@ if (typeof window.PromptVaultStorage === 'undefined') {
 
     const list = (presets[key] || []).slice();
     if (list.includes(text)) return { ok: false, reason: 'exists', presets };
-    if (list.length >= MAX_VARIABLE_PRESETS) return { ok: false, reason: 'full', presets };
 
     list.push(text);
     presets[key] = list;

@@ -1365,7 +1365,6 @@
       const presetReasonToast = (reason) => ({
         invalid: 'toast_preset_invalid',
         exists: 'toast_preset_exists',
-        full: 'toast_preset_full',
         missing: 'toast_preset_missing'
       }[reason] || 'toast_preset_failed');
 
