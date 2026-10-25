@@ -544,28 +544,20 @@ body {
   transform: scale(0.98);
 }
 
-.draggable-card.drag-over-top::before {
-  content: '';
-  position: absolute;
-  top: -2px;
-  left: 8px;
-  right: 8px;
-  height: 2px;
-  background: var(--accent-primary);
-  border-radius: 1px;
-  z-index: 1;
+/* Drop markers are shadows, not pseudo-elements: series cards already use
+   ::before for their rail, and a pseudo marker would simply not show there. */
+.draggable-card.drag-over-top {
+  box-shadow: 0 -2px 0 0 var(--accent-primary);
 }
 
-.draggable-card.drag-over-bottom::after {
-  content: '';
-  position: absolute;
-  bottom: -2px;
-  left: 8px;
-  right: 8px;
-  height: 2px;
-  background: var(--accent-primary);
-  border-radius: 1px;
-  z-index: 1;
+.draggable-card.drag-over-bottom {
+  box-shadow: 0 2px 0 0 var(--accent-primary);
+}
+
+/* Middle of the card: merge into that step as an alternative */
+.draggable-card.drag-over-join {
+  border-color: var(--accent-primary);
+  background: rgba(74, 144, 226, 0.12);
 }
 
 .prompt-card {

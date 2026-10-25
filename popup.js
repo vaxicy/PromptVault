@@ -2291,11 +2291,26 @@
     container.addEventListener('dragover', (e) => {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
-      const afterElement = _getDragAfterElement(container, e.clientY);
       const draggable = container.querySelector('.dragging');
+      const overCard = e.target.closest('.prompt-card');
+      const dragMeta = draggable ? seriesIndex.get(draggable.dataset.id) : null;
+      const overMeta = overCard ? seriesIndex.get(overCard.dataset.id) : null;
+
       container.querySelectorAll('.prompt-card').forEach(c => {
-        c.classList.remove('drag-over-top', 'drag-over-bottom');
+        c.classList.remove('drag-over-top', 'drag-over-bottom', 'drag-over-join');
       });
+
+      // Inside its own series the three bands mean: new step above / merge into
+      // this step / new step below — same rule as the series editor.
+      if (dragMeta && overMeta && overMeta.seriesId === dragMeta.seriesId
+          && overCard !== draggable) {
+        const zone = dropZoneAt(overCard, e.clientY);
+        overCard.classList.add(zone === 'join' ? 'drag-over-join'
+          : (zone === 'before' ? 'drag-over-top' : 'drag-over-bottom'));
+        return;
+      }
+
+      const afterElement = _getDragAfterElement(container, e.clientY);
       if (afterElement && afterElement.element && afterElement.element !== draggable) {
         afterElement.element.classList.add(afterElement.position === 'before' ? 'drag-over-top' : 'drag-over-bottom');
       }
@@ -2329,31 +2344,48 @@
         container.contains(reference);
       const dragMeta = seriesIndex.get(draggedId);
 
-      // Dropped onto a card of its OWN series: the user is re-ordering the steps,
-      // not moving the block. Persist the new step order and stop here — writing
-      // sortOrder would also change where the group sits.
-      const refMeta = reference ? seriesIndex.get(reference.dataset.id) : null;
+      // Dropped onto a card of its OWN series: the three bands decide whether
+      // this becomes an alternative of that step or a step of its own.
+      const hovered = e.target.closest('.prompt-card');
+      const zoneCard = (hovered && hovered !== draggedCard) ? hovered : reference;
+      const refId = zoneCard ? zoneCard.dataset.id : null;
+      const refMeta = refId ? seriesIndex.get(refId) : null;
+
       if (dragMeta && refMeta && refMeta.seriesId === dragMeta.seriesId) {
         const series = (await Storage.getSeries()).find(s => s.id === dragMeta.seriesId);
         if (!series) return;
 
+        const rect = zoneCard.getBoundingClientRect();
+        const zone = dropZoneAt(zoneCard, e.clientY);
+        const insertAfter = (e.clientY - rect.top) > rect.height / 2;
+
         const steps = (series.steps || []).map(step => step.slice());
         const before = steps.map(step => step.join(',')).join('|');
         const fromStep = steps.findIndex(step => step.includes(draggedId));
-        const toStep = steps.findIndex(step => step.includes(reference.dataset.id));
-        if (fromStep === -1 || toStep === -1) return;
+        if (fromStep === -1) return;
 
-        if (fromStep === toStep) {
-          // same step -> reorder the alternatives (A/B)
+        if (steps[fromStep].includes(refId)) {
+          // Same step: just re-order the alternatives
           const step = steps[fromStep];
           step.splice(step.indexOf(draggedId), 1);
-          const at = step.indexOf(reference.dataset.id);
-          step.splice(afterResult.position === 'after' ? at + 1 : at, 0, draggedId);
+          const at = step.indexOf(refId);
+          step.splice(insertAfter ? at + 1 : at, 0, draggedId);
         } else {
-          // different step -> move that whole step, alternatives included
-          const [moved] = steps.splice(fromStep, 1);
-          const targetIndex = fromStep < toStep ? toStep - 1 : toStep;
-          steps.splice(afterResult.position === 'after' ? targetIndex + 1 : targetIndex, 0, moved);
+          // Pull it out of its own step first
+          const own = steps[fromStep];
+          own.splice(own.indexOf(draggedId), 1);
+          if (!own.length) steps.splice(fromStep, 1);
+
+          const toStep = steps.findIndex(step => step.includes(refId));
+          if (toStep === -1) return;
+
+          if (zone === 'join') {
+            const step = steps[toStep];
+            const at = step.indexOf(refId);
+            step.splice(insertAfter ? at + 1 : at, 0, draggedId);
+          } else {
+            steps.splice(zone === 'before' ? toStep : toStep + 1, 0, [draggedId]);
+          }
         }
         if (steps.map(step => step.join(',')).join('|') === before) return;
 
@@ -2425,6 +2457,20 @@
       // left untouched, because manual order now takes priority in every mode.
       await renderAll();
     });
+  }
+
+  /**
+   * Which band of a card the pointer is in: 'before' (top 30%), 'after'
+   * (bottom 30%) or 'join' (middle). Used by both the prompt list and the
+   * series editor to tell "make a step" from "merge into this step".
+   */
+  function dropZoneAt(card, clientY) {
+    const rect = card.getBoundingClientRect();
+    if (!rect.height) return 'join';
+    const offset = clientY - rect.top;
+    if (offset < rect.height * 0.3) return 'before';
+    if (offset > rect.height * 0.7) return 'after';
+    return 'join';
   }
 
   /**
@@ -3798,15 +3844,13 @@
     // Three zones on the row: top edge = its own step above, bottom edge = its
     // own step below, the middle = join that step as an alternative.
     const rect = step.getBoundingClientRect();
-    const offset = e.clientY - rect.top;
-    const zone = offset < rect.height * 0.3 ? 'before'
-      : (offset > rect.height * 0.7 ? 'after' : 'join');
+    const zone = dropZoneAt(step, e.clientY);
 
     step.classList.add(zone === 'join' ? 'is-drop-join'
       : (zone === 'before' ? 'is-drop-before' : 'is-drop-after'));
     seriesEditDrag.target = step.dataset.promptId;
     seriesEditDrag.zone = zone;
-    seriesEditDrag.after = offset > rect.height / 2;
+    seriesEditDrag.after = (e.clientY - rect.top) > rect.height / 2;
   }
 
   function endSeriesEditDrag() {
