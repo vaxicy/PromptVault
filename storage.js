@@ -958,6 +958,47 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     return { prompt, presets: await getVariablePresets(promptId) };
   }
 
+  // ========== Remembered variable values ==========
+  //
+  // The last value typed for each {{variable}} is remembered *per prompt*, so
+  // two prompts that both use {{数量}} never leak values into each other.
+
+  /** Values the user last filled in for this prompt, keyed by variable name. */
+  async function getVariableValues(promptId) {
+    const data = await getAll();
+    const prompt = (data.prompts || []).find(p => p.id === promptId);
+    const stored = prompt && prompt.variableValues;
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+
+    const values = {};
+    Object.keys(stored).forEach(name => {
+      const value = String(stored[name] == null ? '' : stored[name]);
+      if (value !== '') values[name] = value;
+    });
+    return values;
+  }
+
+  /**
+   * Merge the values just used into the prompt. A blank value forgets that
+   * variable. Does not touch updatedAt (filling a form is not an edit).
+   */
+  async function saveVariableValues(promptId, values) {
+    const data = await getAll();
+    const prompt = (data.prompts || []).find(p => p.id === promptId);
+    if (!prompt) return false;
+
+    const merged = { ...(prompt.variableValues || {}) };
+    Object.entries(values || {}).forEach(([name, value]) => {
+      const text = String(value == null ? '' : value);
+      if (text === '') delete merged[name];
+      else merged[name] = text;
+    });
+
+    prompt.variableValues = merged;
+    await saveAll(data);
+    return true;
+  }
+
   /**
    * Save a keyword for a variable of one prompt.
    * Returns { ok, reason, value, presets } — reason: invalid | exists | full | missing
@@ -1261,6 +1302,8 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     getSettings,
     saveSettings,
     getVariablePresets,
+    getVariableValues,
+    saveVariableValues,
     addVariablePreset,
     updateVariablePreset,
     removeVariablePreset,

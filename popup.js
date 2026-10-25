@@ -1259,20 +1259,8 @@
     });
   }
 
-  /** Load previously used variable values from settings. */
-  async function getVariableHistory() {
-    const settings = await Storage.getSettings();
-    return settings.variableHistory || {};
-  }
-
-  /** Persist variable values so the next run can prefill them. */
-  async function saveVariableHistory(values) {
-    const history = await getVariableHistory();
-    Object.entries(values).forEach(([key, value]) => {
-      history[key] = value;   // empty string also overwrites old value
-    });
-    await Storage.saveSettings({ variableHistory: history });
-  }
+  // Variable values are remembered per prompt (Storage.getVariableValues), so
+  // two prompts that both use {{数量}} keep their own numbers.
 
   /**
    * Show the variable fill-in dialog.
@@ -1612,12 +1600,12 @@
     if (names.length === 0) return prompt.content;
 
     const prefills = {};
-    const [history, presets] = await Promise.all([
-      getVariableHistory(),
+    const [remembered, presets] = await Promise.all([
+      Storage.getVariableValues(prompt.id),
       Storage.getVariablePresets(prompt.id),
     ]);
     names.forEach(n => {
-      if (Object.prototype.hasOwnProperty.call(history, n)) prefills[n] = history[n];
+      if (Object.prototype.hasOwnProperty.call(remembered, n)) prefills[n] = remembered[n];
     });
 
     const values = await openVariableDialog(names, prefills, mode, {
@@ -1626,7 +1614,7 @@
     });
     if (values === null) return null;
 
-    await saveVariableHistory(values);
+    await Storage.saveVariableValues(prompt.id, values);
     return applyVariables(prompt.content, values);
   }
 
@@ -3054,6 +3042,7 @@
       // lost on edit — keep the manual order and this prompt's variable keywords.
       if (Number.isFinite(existing.sortOrder)) prompt.sortOrder = existing.sortOrder;
       if (existing.variablePresets) prompt.variablePresets = existing.variablePresets;
+      if (existing.variableValues) prompt.variableValues = existing.variableValues;
       // Keep a copy so Ctrl+Z can restore the pre-edit version
       previousVersion = JSON.parse(JSON.stringify(existing));
     }
