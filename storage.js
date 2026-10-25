@@ -908,7 +908,8 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     const result = [];
     list.forEach(item => {
       const value = String(item == null ? '' : item).trim();
-      if (!value || seen.has(value)) return;
+      // '' is a valid keyword: it means "leave this variable empty"
+      if (seen.has(value)) return;
       seen.add(value);
       result.push(value);
     });
@@ -1010,7 +1011,9 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     if (!context) return { ok: false, reason: 'missing', presets: {} };
 
     const { presets } = context;
-    if (!key || !text) return { ok: false, reason: 'invalid', presets };
+    // Only the variable name is required — an empty value is a keyword that
+    // fills nothing (the variable is then dropped from the final text).
+    if (!key) return { ok: false, reason: 'invalid', presets };
 
     const list = (presets[key] || []).slice();
     if (list.includes(text)) return { ok: false, reason: 'exists', presets };
@@ -1033,7 +1036,8 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     if (!context) return { ok: false, reason: 'missing', presets: {} };
 
     const { presets } = context;
-    if (!key || !to) return { ok: false, reason: 'invalid', presets };
+    // Same rule as add: an empty target is allowed (turns the keyword into "blank")
+    if (!key) return { ok: false, reason: 'invalid', presets };
 
     const list = (presets[key] || []).slice();
     const index = list.indexOf(from);
@@ -1090,7 +1094,8 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     if (!context) return { ok: false, reason: 'missing', presets: {} };
 
     const { presets } = context;
-    if (!key || !text) return { ok: false, reason: 'invalid', presets };
+    // A blank keyword can be removed too — only the variable name is required
+    if (!key) return { ok: false, reason: 'invalid', presets };
 
     const list = (presets[key] || []).slice();
     const index = list.indexOf(text);

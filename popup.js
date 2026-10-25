@@ -1317,6 +1317,13 @@
 
       const keywordsOf = (name) => (Array.isArray(keywordsByName[name]) ? keywordsByName[name] : []);
 
+      // An empty keyword means "fill nothing"; it needs a readable label so the
+      // chip is not an invisible pill.
+      const keywordLabel = (keyword) => (keyword === '' ? i18n.t('variable_preset_blank') : keyword);
+      const keywordTip = (keyword) => (keyword === ''
+        ? i18n.t('variable_preset_blank_tip')
+        : i18n.t('variable_preset_fill'));
+
       const renderPresets = (name) => {
         const group = groups.get(name);
         if (!group) return;
@@ -1325,7 +1332,7 @@
         group.list.innerHTML = keywordsOf(name).map(keyword => `
           <span class="variable-preset${keyword === active ? ' is-active' : ''}" data-value="${escapeAttr(keyword)}" draggable="true">
             <button type="button" class="variable-preset-chip pv-tip" data-value="${escapeAttr(keyword)}"
-                    data-tip="${escapeAttr(i18n.t('variable_preset_fill'))}">${escapeHtml(keyword)}</button>
+                    data-tip="${escapeAttr(keywordTip(keyword))}">${escapeHtml(keywordLabel(keyword))}</button>
             <button type="button" class="variable-preset-update pv-tip" data-value="${escapeAttr(keyword)}"
                     data-tip="${escapeAttr(i18n.t('variable_preset_update_tip'))}">${escapeHtml(i18n.t('variable_preset_update'))}</button>
             <button type="button" class="variable-preset-del pv-tip" data-value="${escapeAttr(keyword)}"
@@ -1352,12 +1359,14 @@
         });
 
         const addBtn = group.list.querySelector('.variable-preset-add');
-        if (addBtn) addBtn.classList.toggle('is-disabled', !typed || keywords.includes(typed));
+        // An empty input is allowed: it saves a "blank" keyword
+        if (addBtn) addBtn.classList.toggle('is-disabled', keywords.includes(typed));
       };
 
       const setActiveKeyword = (name, keyword) => {
-        if (keyword) activeKeyword.set(name, keyword);
-        else activeKeyword.delete(name);
+        // '' is a real keyword (blank), only undefined/null clears the marker
+        if (keyword === undefined || keyword === null) activeKeyword.delete(name);
+        else activeKeyword.set(name, keyword);
       };
 
       const presetReasonToast = (reason) => ({
@@ -1463,8 +1472,9 @@
         form.classList.add('is-reordering');
         if (e.dataTransfer) {
           e.dataTransfer.effectAllowed = 'move';
-          // Firefox refuses to start a drag without a payload
-          e.dataTransfer.setData('text/plain', chipWrap.dataset.value);
+          // Firefox refuses to start a drag without a payload; a blank keyword
+          // has an empty value, so give it a stand-in (the drop uses dragState).
+          e.dataTransfer.setData('text/plain', chipWrap.dataset.value || 'blank');
         }
       };
 
