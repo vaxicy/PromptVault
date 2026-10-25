@@ -3262,6 +3262,13 @@ select.pv-select-native {
   color: var(--text-muted);
 }
 
+.series-drag-hint {
+  margin: -2px 0 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
 .series-step-branch {
   padding: 1px 7px;
   border-radius: 999px;
@@ -3306,6 +3313,12 @@ select.pv-select-native {
 
 .series-edit-step.is-drop-after {
   box-shadow: 0 2px 0 0 var(--accent-primary);
+}
+
+/* Middle of the row: merge into that step as an alternative, not a new step */
+.series-edit-step.is-drop-join {
+  border-color: var(--accent-primary);
+  background: rgba(74, 144, 226, 0.14);
 }
 
 .series-edit-title {

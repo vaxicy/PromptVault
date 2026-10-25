@@ -3754,7 +3754,8 @@
   // `from` says where the row came from: 'steps' (reorder / drag out to remove)
   // or 'available' (drag up to insert at the dropped position).
   function beginSeriesEditDrag(e, source, id) {
-    seriesEditDrag = { id, from: source, target: null, after: false };
+    // zone: 'before' | 'join' | 'after' — set by the pointer position on the row
+    seriesEditDrag = { id, from: source, target: null, zone: 'join', after: false };
     const row = e.target.closest('.series-edit-step, .series-available-item');
     if (row) row.classList.add('is-dragging');
     if (e.dataTransfer) {
@@ -3782,70 +3783,67 @@
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
 
-    container.querySelectorAll('.is-drop-before, .is-drop-after')
-      .forEach(el => el.classList.remove('is-drop-before', 'is-drop-after'));
+    container.querySelectorAll('.is-drop-before, .is-drop-join, .is-drop-after')
+      .forEach(el => el.classList.remove('is-drop-before', 'is-drop-join', 'is-drop-after'));
 
     const step = e.target.closest('.series-edit-step');
     if (!step) {
-      // below the last row -> append at the end
+      // below the last row -> append as its own step at the end
       seriesEditDrag.target = null;
+      seriesEditDrag.zone = 'after';
       seriesEditDrag.after = true;
       return;
     }
+
+    // Three zones on the row: top edge = its own step above, bottom edge = its
+    // own step below, the middle = join that step as an alternative.
     const rect = step.getBoundingClientRect();
-    const after = e.clientY > (rect.top + rect.height / 2);
-    step.classList.add(after ? 'is-drop-after' : 'is-drop-before');
+    const offset = e.clientY - rect.top;
+    const zone = offset < rect.height * 0.3 ? 'before'
+      : (offset > rect.height * 0.7 ? 'after' : 'join');
+
+    step.classList.add(zone === 'join' ? 'is-drop-join'
+      : (zone === 'before' ? 'is-drop-before' : 'is-drop-after'));
     seriesEditDrag.target = step.dataset.promptId;
-    seriesEditDrag.after = after;
+    seriesEditDrag.zone = zone;
+    seriesEditDrag.after = offset > rect.height / 2;
   }
 
   function endSeriesEditDrag() {
     seriesEditDrag = null;
     document.querySelectorAll('.series-edit-step.is-dragging, .series-available-item.is-dragging')
       .forEach(el => el.classList.remove('is-dragging'));
-    document.querySelectorAll('.is-drop-before, .is-drop-after')
-      .forEach(el => el.classList.remove('is-drop-before', 'is-drop-after'));
+    document.querySelectorAll('.is-drop-before, .is-drop-join, .is-drop-after')
+      .forEach(el => el.classList.remove('is-drop-before', 'is-drop-join', 'is-drop-after'));
     document.getElementById('series-available')?.classList.remove('is-drop-target');
   }
 
   function onSeriesEditDrop(e) {
     if (!seriesEditDrag) return;
     e.preventDefault();
-    const { id, from, target, after } = seriesEditDrag;
+    const { id, from, target, zone, after } = seriesEditDrag;
     endSeriesEditDrag();
     if (target === id) return;
 
     const flat = seriesDraftFlat();
-    const targetStep = target ? findDraftStep(target) : -1;
+    if (from === 'available' && flat.includes(id)) return;
+    if (from === 'steps' && !flat.includes(id)) return;
 
-    // Dropping onto a row = "make it an alternative of that step"; dropping on
-    // empty space = its own new step at the end.
-    if (from === 'available') {
-      if (flat.includes(id)) return;   // already in the draft
-      if (targetStep === -1) {
-        seriesDraftSteps.push([id]);
-      } else {
-        const step = seriesDraftSteps[targetStep];
-        const at = step.indexOf(target);
-        step.splice(after ? at + 1 : at, 0, id);
-      }
-      renderSeriesEditor();
-      return;
-    }
-
-    const fromStep = findDraftStep(id);
-    if (fromStep === -1) return;
-
-    if (targetStep === -1) {
-      removeDraftPrompt(id);
+    // Dropped below every row: its own step at the end
+    if (!target) {
+      if (from === 'steps') removeDraftPrompt(id);
       seriesDraftSteps.push([id]);
       renderSeriesEditor();
       return;
     }
 
-    if (fromStep === targetStep) {
-      // same step -> reorder the alternatives
-      const step = seriesDraftSteps[fromStep];
+    const fromStep = from === 'steps' ? findDraftStep(id) : -1;
+    const targetStep = findDraftStep(target);
+    if (targetStep === -1) return;
+
+    // Same step + middle zone = reorder the alternatives (A/B)
+    if (fromStep !== -1 && fromStep === targetStep && zone === 'join') {
+      const step = seriesDraftSteps[targetStep];
       step.splice(step.indexOf(id), 1);
       const at = step.indexOf(target);
       step.splice(after ? at + 1 : at, 0, id);
@@ -3853,11 +3851,22 @@
       return;
     }
 
-    // different step -> move it there as another alternative
-    removeDraftPrompt(id);
-    const step = seriesDraftSteps[findDraftStep(target)];
-    const at = step.indexOf(target);
-    step.splice(after ? at + 1 : at, 0, id);
+    if (fromStep !== -1) removeDraftPrompt(id);
+
+    // The removal may have dropped an empty step, so look the target up again
+    const targetStepNow = findDraftStep(target);
+    if (targetStepNow === -1) return;
+
+    if (zone === 'join') {
+      // Middle zone: become another alternative of that step
+      const step = seriesDraftSteps[targetStepNow];
+      const at = step.indexOf(target);
+      step.splice(after ? at + 1 : at, 0, id);
+    } else {
+      // Top / bottom edge: its own step, above or below that step
+      const insertAt = zone === 'before' ? targetStepNow : targetStepNow + 1;
+      seriesDraftSteps.splice(insertAt, 0, [id]);
+    }
     renderSeriesEditor();
   }
 
