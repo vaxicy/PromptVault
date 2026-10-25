@@ -2329,6 +2329,32 @@
       const referenceIsUsable = Boolean(reference) &&
         reference !== draggedCard &&
         container.contains(reference);
+      const dragMeta = seriesIndex.get(draggedId);
+
+      // Dropped onto a card of its OWN series: the user is re-ordering the steps,
+      // not moving the block. Persist the new step order and stop here — writing
+      // sortOrder would also change where the group sits.
+      const refMeta = reference ? seriesIndex.get(reference.dataset.id) : null;
+      if (dragMeta && refMeta && refMeta.seriesId === dragMeta.seriesId) {
+        const series = (await Storage.getSeries()).find(s => s.id === dragMeta.seriesId);
+        if (!series) return;
+
+        const order = (series.promptIds || []).slice();
+        const from = order.indexOf(draggedId);
+        if (from === -1) return;
+        order.splice(from, 1);
+
+        const targetIndex = order.indexOf(reference.dataset.id);
+        const insertAt = targetIndex === -1
+          ? order.length
+          : (afterResult.position === 'after' ? targetIndex + 1 : targetIndex);
+        order.splice(insertAt, 0, draggedId);
+        if (order.join('\u0000') === (series.promptIds || []).join('\u0000')) return;
+
+        await Storage.setSeriesPrompts(series.id, order);
+        await renderAll();
+        return;
+      }
 
       if (draggedCard) {
         if (referenceIsUsable) {
@@ -2345,7 +2371,6 @@
 
       // A series drags as one unit: park its remaining members right after the
       // dragged card, in series order, so the group never ends up split.
-      const dragMeta = seriesIndex.get(draggedId);
       if (dragMeta && draggedCard) {
         let anchor = draggedCard;
         dragMeta.members.forEach(id => {
