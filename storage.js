@@ -576,15 +576,48 @@ if (typeof window.PromptVaultStorage === 'undefined') {
   // `data.series`. The order of promptIds *is* the playback order, so a step
   // never needs its own order field. One prompt may appear in several series.
 
-  /** All series, newest first. */
+  /**
+   * Steps are `[[promptId, ...], ...]`: each step holds 1..n *alternatives*, and
+   * the user picks one when playback reaches it. Legacy series only have a flat
+   * `promptIds` list — that becomes one step per prompt.
+   */
+  function normalizeSeriesSteps(series) {
+    let raw = series && Array.isArray(series.steps) ? series.steps : null;
+    if (!raw) {
+      raw = (series && Array.isArray(series.promptIds) ? series.promptIds : []).map(id => [id]);
+    }
+
+    const seen = new Set();
+    const steps = [];
+    raw.forEach(step => {
+      const ids = (Array.isArray(step) ? step : [step])
+        .map(id => (typeof id === 'string' ? id.trim() : ''))
+        .filter(id => id && !seen.has(id));
+      ids.forEach(id => seen.add(id));
+      if (ids.length) steps.push(ids);
+    });
+    return steps;
+  }
+
+  function flattenSteps(steps) {
+    return (steps || []).reduce((all, step) => all.concat(step), []);
+  }
+
+  /** All series, newest first. `steps` is normalised; `promptIds` is derived. */
   async function getSeries() {
     const data = await getAll();
     const list = Array.isArray(data.series) ? data.series.slice() : [];
-    return list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return list
+      .map(series => {
+        const steps = normalizeSeriesSteps(series);
+        return { ...series, steps, promptIds: flattenSteps(steps) };
+      })
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   }
 
   /**
-   * Create or update a series (name + step order).
+   * Create or update a series (name + steps). Accepts either `steps` or the
+   * legacy flat `promptIds`.
    * Returns the stored series, or null when the name is blank.
    */
   async function saveSeries(series) {
@@ -594,18 +627,19 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     const name = String(series && series.name != null ? series.name : '').trim();
     if (!name) return null;
     const now = Date.now();
-    const promptIds = Array.isArray(series.promptIds) ? series.promptIds.slice() : [];
+    const steps = normalizeSeriesSteps({ steps: series.steps, promptIds: series.promptIds });
 
     let target = series.id ? data.series.find(s => s.id === series.id) : null;
     if (target) {
       target.name = name;
-      target.promptIds = promptIds;
+      target.steps = steps;
+      delete target.promptIds;   // derived from steps now
       target.updatedAt = now;
     } else {
       target = {
         id: series.id || generateId(),
         name,
-        promptIds,
+        steps,
         createdAt: now,
         updatedAt: now,
       };
@@ -613,9 +647,9 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     }
 
     // One prompt, one series: whatever this series claims leaves the others
-    claimPromptsForSeries(data, target.id, promptIds);
+    claimPromptsForSeries(data, target.id, flattenSteps(steps));
     await saveAll(data);
-    return target;
+    return { ...target, steps, promptIds: flattenSteps(steps) };
   }
 
   /** Delete a series by id. Returns true when something was removed. */
@@ -632,28 +666,42 @@ if (typeof window.PromptVaultStorage === 'undefined') {
    * Replace the ordered steps of a series. Unknown prompt ids are dropped and
    * duplicates collapsed, so a stale UI can never corrupt the chain.
    */
-  async function setSeriesPrompts(seriesId, promptIds) {
+  /**
+   * Replace the ordered steps of a series. Unknown prompt ids are dropped and
+   * duplicates collapsed, so a stale UI can never corrupt the chain.
+   */
+  async function setSeriesSteps(seriesId, steps) {
     const data = await getAll();
     const series = (data.series || []).find(s => s.id === seriesId);
     if (!series) return { ok: false, reason: 'missing' };
 
     const known = new Set((data.prompts || []).map(p => p.id));
-    const next = [];
-    (Array.isArray(promptIds) ? promptIds : []).forEach(id => {
-      if (known.has(id) && !next.includes(id)) next.push(id);
-    });
+    const next = normalizeSeriesSteps({ steps })
+      .map(step => step.filter(id => known.has(id)))
+      .filter(step => step.length);
 
-    series.promptIds = next;
+    series.steps = next;
+    delete series.promptIds;
     series.updatedAt = Date.now();
-    claimPromptsForSeries(data, seriesId, next);
+    claimPromptsForSeries(data, seriesId, flattenSteps(next));
     await saveAll(data);
-    return { ok: true, series };
+    return { ok: true, series: { ...series, steps: next, promptIds: flattenSteps(next) } };
+  }
+
+  /** Legacy helper: every id becomes a step of its own. */
+  async function setSeriesPrompts(seriesId, promptIds) {
+    const ids = Array.isArray(promptIds) ? promptIds : [];
+    return setSeriesSteps(seriesId, ids.map(id => [id]));
   }
 
   /** Drop a prompt id from every series (used when a prompt is deleted). */
   function stripPromptFromSeries(data, promptId) {
     (data.series || []).forEach(series => {
-      series.promptIds = (series.promptIds || []).filter(id => id !== promptId);
+      const steps = normalizeSeriesSteps(series)
+        .map(step => step.filter(id => id !== promptId))
+        .filter(step => step.length);
+      series.steps = steps;
+      delete series.promptIds;
     });
   }
 
@@ -665,7 +713,11 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     const claimed = new Set(ids || []);
     (data.series || []).forEach(series => {
       if (series.id === keepSeriesId) return;
-      series.promptIds = (series.promptIds || []).filter(id => !claimed.has(id));
+      const steps = normalizeSeriesSteps(series)
+        .map(step => step.filter(id => !claimed.has(id)))
+        .filter(step => step.length);
+      series.steps = steps;
+      delete series.promptIds;
     });
   }
 
@@ -685,15 +737,19 @@ if (typeof window.PromptVaultStorage === 'undefined') {
 
     ordered.forEach(series => {
       const kept = [];
-      (series.promptIds || []).forEach(id => {
-        if (claimed.has(id)) {
-          removed += 1;
-          return;
-        }
-        claimed.add(id);
-        kept.push(id);
+      normalizeSeriesSteps(series).forEach(step => {
+        const ids = step.filter(id => {
+          if (claimed.has(id)) {
+            removed += 1;
+            return false;
+          }
+          claimed.add(id);
+          return true;
+        });
+        if (ids.length) kept.push(ids);
       });
-      series.promptIds = kept;
+      series.steps = kept;
+      delete series.promptIds;
     });
 
     if (removed) await saveAll(data);
@@ -709,13 +765,20 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     if (!prompt) return false;
 
     (data.series || []).forEach(series => {
-      series.promptIds = (series.promptIds || []).filter(id => id !== promptId);
+      const steps = normalizeSeriesSteps(series)
+        .map(step => step.filter(id => id !== promptId))
+        .filter(step => step.length);
+      series.steps = steps;
+      delete series.promptIds;
     });
 
     if (seriesId) {
       const target = (data.series || []).find(s => s.id === seriesId);
       if (!target) return false;
-      target.promptIds = (target.promptIds || []).concat(promptId);
+      const steps = normalizeSeriesSteps(target);
+      steps.push([promptId]);   // its own step, not an alternative
+      target.steps = steps;
+      delete target.promptIds;
       target.updatedAt = Date.now();
     }
 
@@ -1189,6 +1252,7 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     saveSeries,
     deleteSeries,
     setSeriesPrompts,
+    setSeriesSteps,
     setPromptSeries,
     searchSeries,
     normalizeSeriesOwnership,

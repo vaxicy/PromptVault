@@ -76,7 +76,8 @@ function seedData(displayMode, sortMode) {
       { id: 'p3', title: '写标题描述', content: '写标题', folder: 'default', tags: [], pinned: false, usageCount: 0, createdAt: 1, updatedAt: 1, sortOrder: 2 },
     ],
     tags: [], trash: [], recentUsage: [],
-    series: [{ id: 's1', name: 'homedecor 出图', promptIds: ['p1', 'p2'], createdAt: 1, updatedAt: 2 }],
+    // step 2 has two alternatives: the branch case
+    series: [{ id: 's1', name: 'homedecor 出图', steps: [['p1'], ['p2', 'p3']], createdAt: 1, updatedAt: 2 }],
     folders: [{ id: 'default', name: 'Default', color: '#808080' }],
     settings: { locale: 'zh', darkMode: false, displayMode, sortMode, groupSortMode: 'folderName', enableTrash: false },
   };
@@ -175,6 +176,8 @@ function runScenario({ displayMode = 'list', sortMode = 'smart', query = '' }) {
   const second = list.listHtml.indexOf('直接生成图');
   add(first > -1 && second > first, 'list mode keeps series order');
   add(list.seriesHtml.includes('series-card'), 'series tab renders');
+  add(list.listHtml.includes('2/2 · B'), 'branch alternative gets an A/B badge');
+  add(list.seriesHtml.includes('2 步 · 3 条'), 'series card counts steps and prompts');
   add(list.listHtml.includes('series-first') && list.listHtml.includes('series-last'),
     'series block marks its first and last visible step');
   add(list.seriesHtml.includes('>使用</button>'), 'series card shows the "使用" action label');

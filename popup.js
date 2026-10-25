@@ -418,7 +418,7 @@
     document.getElementById('series-steps')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-remove-id]');
       if (!btn) return;
-      seriesDraftIds = seriesDraftIds.filter(id => id !== btn.dataset.removeId);
+      removeDraftPrompt(btn.dataset.removeId);
       renderSeriesEditor();
     });
 
@@ -439,8 +439,8 @@
       const btn = e.target.closest('[data-add-id]');
       if (!btn) return;
       // A drag also fires a click on the detached row afterwards — never add twice
-      if (seriesDraftIds.includes(btn.dataset.addId)) return;
-      seriesDraftIds.push(btn.dataset.addId);
+      if (seriesDraftFlat().includes(btn.dataset.addId)) return;
+      seriesDraftSteps.push([btn.dataset.addId]);   // its own new step
       renderSeriesEditor();
     });
     document.getElementById('btn-series-save')?.addEventListener('click', saveSeriesFromModal);
@@ -455,7 +455,7 @@
     document.getElementById('btn-series-next')?.addEventListener('click', () => advanceSeriesPlay());
     document.getElementById('btn-series-copy')?.addEventListener('click', async () => {
       if (!seriesPlay) return;
-      const prompt = seriesPlay.steps[seriesPlay.index];
+      const prompt = currentSeriesStep();
       if (!prompt) return;
 
       const content = await resolvePromptContent(prompt, 'copy');
@@ -470,7 +470,17 @@
     document.getElementById('btn-series-prev')?.addEventListener('click', () => {
       if (!seriesPlay || seriesPlay.index === 0) return;
       seriesPlay.index -= 1;
+      seriesPlay.choice = 0;
       seriesPlay.inserted = false;
+      renderSeriesPlay();
+    });
+
+    // Branch picker inside playback: choose which alternative of this step to use
+    document.getElementById('series-play-choices')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-choice]');
+      if (!btn || !seriesPlay) return;
+      seriesPlay.choice = Number(btn.dataset.choice) || 0;
+      seriesPlay.inserted = false;   // a different alternative hasn't been used yet
       renderSeriesPlay();
     });
     document.querySelector('#series-play-modal .modal-close')
@@ -2339,19 +2349,27 @@
         const series = (await Storage.getSeries()).find(s => s.id === dragMeta.seriesId);
         if (!series) return;
 
-        const order = (series.promptIds || []).slice();
-        const from = order.indexOf(draggedId);
-        if (from === -1) return;
-        order.splice(from, 1);
+        const steps = (series.steps || []).map(step => step.slice());
+        const before = steps.map(step => step.join(',')).join('|');
+        const fromStep = steps.findIndex(step => step.includes(draggedId));
+        const toStep = steps.findIndex(step => step.includes(reference.dataset.id));
+        if (fromStep === -1 || toStep === -1) return;
 
-        const targetIndex = order.indexOf(reference.dataset.id);
-        const insertAt = targetIndex === -1
-          ? order.length
-          : (afterResult.position === 'after' ? targetIndex + 1 : targetIndex);
-        order.splice(insertAt, 0, draggedId);
-        if (order.join('\u0000') === (series.promptIds || []).join('\u0000')) return;
+        if (fromStep === toStep) {
+          // same step -> reorder the alternatives (A/B)
+          const step = steps[fromStep];
+          step.splice(step.indexOf(draggedId), 1);
+          const at = step.indexOf(reference.dataset.id);
+          step.splice(afterResult.position === 'after' ? at + 1 : at, 0, draggedId);
+        } else {
+          // different step -> move that whole step, alternatives included
+          const [moved] = steps.splice(fromStep, 1);
+          const targetIndex = fromStep < toStep ? toStep - 1 : toStep;
+          steps.splice(afterResult.position === 'after' ? targetIndex + 1 : targetIndex, 0, moved);
+        }
+        if (steps.map(step => step.join(',')).join('|') === before) return;
 
-        await Storage.setSeriesPrompts(series.id, order);
+        await Storage.setSeriesSteps(series.id, steps);
         await renderAll();
         return;
       }
@@ -3292,14 +3310,19 @@
     seriesIndex = new Map();
     seriesEdges = new Map();
     seriesList.forEach(series => {
-      const ids = series.promptIds || [];
-      ids.forEach((id, i) => {
-        seriesIndex.set(id, {
-          seriesId: series.id,
-          name: series.name,
-          index: i,
-          total: ids.length,
-          members: ids,
+      const steps = series.steps || [];
+      const members = series.promptIds || [];
+      steps.forEach((group, stepIndex) => {
+        group.forEach((id, altIndex) => {
+          seriesIndex.set(id, {
+            seriesId: series.id,
+            name: series.name,
+            stepIndex,
+            altIndex,
+            stepSize: group.length,
+            total: steps.length,
+            members,
+          });
         });
       });
     });
@@ -3321,9 +3344,11 @@
   function seriesChipHtml(promptId) {
     const meta = seriesIndex.get(promptId);
     if (!meta) return '';
-    const label = meta.index === 0
-      ? `${meta.name} ${meta.index + 1}/${meta.total}`
-      : `${meta.index + 1}/${meta.total}`;
+    const position = `${meta.stepIndex + 1}/${meta.total}`;
+    const alt = meta.stepSize > 1 ? ` · ${String.fromCharCode(65 + meta.altIndex)}` : '';
+    const label = (meta.stepIndex === 0 && meta.altIndex === 0)
+      ? `${meta.name} ${position}${alt}`
+      : `${position}${alt}`;
     return `<span class="prompt-card-series" data-series-id="${escapeAttr(meta.seriesId)}"
                   ${tooltipAttrs(meta.name)}>${escapeHtml(label)}</span>`;
   }
@@ -3429,7 +3454,7 @@
   }
 
   let editingSeriesId = null;
-  let seriesDraftIds = [];
+  let seriesDraftSteps = [];  // [[promptId, ...], ...] — a step may hold alternatives
   let seriesPromptCache = [];
   let seriesDrag = null;      // { seriesId, promptId, target, after }
   let seriesEditDrag = null;  // { id, target, after } — reordering inside the modal
@@ -3460,10 +3485,14 @@
     emptyState?.classList.add('hidden');
 
     container.innerHTML = seriesList.map(series => {
-      const steps = (series.promptIds || []).map(id => byId.get(id)).filter(Boolean);
+      // Each step may hold several alternatives (branches); the badge shows 1A/1B
+      const steps = (series.steps || [])
+        .map(ids => ids.map(id => byId.get(id)).filter(Boolean))
+        .filter(group => group.length);
+      const allPrompts = steps.reduce((all, group) => all.concat(group), []);
       // Folder attribution: a series may span folders (the list then can't glue
       // its steps together), so say it out loud instead of leaving users puzzled.
-      const names = [...new Set(steps.map(p => folderLabel(p.folder)))];
+      const names = [...new Set(allPrompts.map(p => folderLabel(p.folder)))];
       const chips = names.slice(0, 2)
         .map(name => `<span class="series-folder-chip">${escapeHtml(name)}</span>`);
       if (names.length > 2) {
@@ -3474,19 +3503,29 @@
         : '');
 
       const rows = steps.length
-        ? steps.map((prompt, index) => `
-            <li class="series-step" draggable="true" data-prompt-id="${escapeAttr(prompt.id)}">
-              <span class="series-step-index">${index + 1}</span>
+        ? steps.map((group, stepIndex) => {
+            const isBranch = group.length > 1;
+            return group.map((prompt, altIndex) => `
+            <li class="series-step${isBranch && altIndex > 0 ? ' is-alternative' : ''}"
+                draggable="true" data-prompt-id="${escapeAttr(prompt.id)}"
+                data-step-index="${stepIndex}" data-alt-index="${altIndex}">
+              <span class="series-step-index">${stepIndex + 1}${isBranch ? String.fromCharCode(65 + altIndex) : ''}</span>
               <span class="series-step-title">${escapeHtml(prompt.title)}</span>
+              ${isBranch && altIndex === 0 ? `<span class="series-step-branch">${escapeHtml(i18n.t('series_choose_one', String(group.length)))}</span>` : ''}
               ${promptHasVariables(prompt) ? `<span class="prompt-card-status variable">${escapeHtml(i18n.t('card_has_variables'))}</span>` : ''}
-            </li>`).join('')
+            </li>`).join('');
+          }).join('')
         : `<li class="series-step-empty">${escapeHtml(i18n.t('series_no_steps'))}</li>`;
+
+      const countLabel = allPrompts.length > steps.length
+        ? i18n.t('series_count_with_alts', String(steps.length), String(allPrompts.length))
+        : `${steps.length} ${i18n.t('series_steps_unit')}`;
 
       return `
         <div class="series-card" data-series-id="${escapeAttr(series.id)}">
           <div class="series-card-head">
             <span class="series-name" title="${escapeHtml(i18n.t('series_rename_hint'))}">${escapeHtml(series.name)}</span>
-            <span class="series-count">${steps.length} ${escapeHtml(i18n.t('series_steps_unit'))}</span>
+            <span class="series-count">${escapeHtml(countLabel)}</span>
           </div>
           ${folderMeta ? `<div class="series-card-folders">${folderMeta}</div>` : ''}
           <ol class="series-steps">${rows}</ol>
@@ -3554,7 +3593,7 @@
             await Storage.saveSeries({
               id: snapshot.id,
               name: snapshot.name,
-              promptIds: snapshot.promptIds || [],
+              steps: snapshot.steps || [],
             });
             await renderSeries();
           },
@@ -3583,7 +3622,7 @@
       settled = true;
       const value = input.value.trim();
       if (save && value && value !== series.name) {
-        await Storage.saveSeries({ id: series.id, name: value, promptIds: series.promptIds || [] });
+        await Storage.saveSeries({ id: series.id, name: value, steps: series.steps || [] });
       }
       await renderSeries();
     };
@@ -3616,7 +3655,9 @@
     const [seriesList, prompts] = await Promise.all([Storage.getSeries(), Storage.getPrompts()]);
     seriesPromptCache = prompts;
     const series = seriesId ? seriesList.find(s => s.id === seriesId) : null;
-    seriesDraftIds = series ? (series.promptIds || []).slice() : presetIds.slice();
+    seriesDraftSteps = series
+      ? (series.steps || []).map(step => step.slice())
+      : presetIds.map(id => [id]);
 
     document.getElementById('series-modal-title').textContent =
       i18n.t(series ? 'series_edit_title' : 'series_new');
@@ -3626,25 +3667,52 @@
     setTimeout(() => document.getElementById('series-name')?.focus(), 0);
   }
 
+  /** Flat list of every prompt currently in the draft (all steps, all branches). */
+  function seriesDraftFlat() {
+    return seriesDraftSteps.reduce((all, step) => all.concat(step), []);
+  }
+
+  function findDraftStep(id) {
+    return seriesDraftSteps.findIndex(step => step.includes(id));
+  }
+
+  function removeDraftPrompt(id) {
+    seriesDraftSteps = seriesDraftSteps
+      .map(step => step.filter(item => item !== id))
+      .filter(step => step.length);
+  }
+
   function renderSeriesEditor() {
     const stepsEl = document.getElementById('series-steps');
     const availableEl = document.getElementById('series-available');
     if (!stepsEl || !availableEl) return;
     const byId = new Map(seriesPromptCache.map(p => [p.id, p]));
 
-    stepsEl.innerHTML = seriesDraftIds.length
-      ? seriesDraftIds.map((id, index) => {
-          const prompt = byId.get(id);
-          return `<div class="series-edit-step" draggable="true" data-prompt-id="${escapeAttr(id)}">
-            <span class="series-step-index">${index + 1}</span>
-            <span class="series-edit-title">${escapeHtml(prompt ? prompt.title : id)}</span>
-            <button type="button" class="series-step-remove" data-remove-id="${escapeAttr(id)}"
-                    title="${escapeHtml(i18n.t('series_remove_step'))}">&times;</button>
-          </div>`;
+    const total = seriesDraftSteps.length;
+    stepsEl.innerHTML = total
+      ? seriesDraftSteps.map((step, stepIndex) => {
+          const isBranch = step.length > 1;
+          const head = `
+            <div class="series-step-group-head">
+              <span class="series-step-label">${escapeHtml(i18n.t('series_step_label', String(stepIndex + 1)))}</span>
+              ${isBranch ? `<span class="series-step-branch">${escapeHtml(i18n.t('series_choose_one', String(step.length)))}</span>` : ''}
+            </div>`;
+          const rows = step.map((id, altIndex) => {
+            const prompt = byId.get(id);
+            return `<div class="series-edit-step" draggable="true" data-prompt-id="${escapeAttr(id)}"
+                         data-step-index="${stepIndex}" data-alt-index="${altIndex}">
+              <span class="series-step-index">${stepIndex + 1}${isBranch ? String.fromCharCode(65 + altIndex) : ''}</span>
+              <span class="series-edit-title">${escapeHtml(prompt ? prompt.title : id)}</span>
+              <button type="button" class="series-step-remove" data-remove-id="${escapeAttr(id)}"
+                      title="${escapeHtml(i18n.t('series_remove_step'))}">&times;</button>
+            </div>`;
+          }).join('');
+          return `<div class="series-step-group" data-step-index="${stepIndex}">${head}${rows}</div>`;
         }).join('')
       : `<p class="series-edit-empty">${escapeHtml(i18n.t('series_no_steps'))}</p>`;
 
-    const remaining = seriesPromptCache.filter(p => !seriesDraftIds.includes(p.id));
+    const flat = seriesDraftFlat();
+    const remaining = seriesPromptCache.filter(p => !flat.includes(p.id));
     availableEl.innerHTML = remaining.length
       ? remaining.map(p => `<button type="button" class="series-available-item" draggable="true" data-add-id="${escapeAttr(p.id)}">
             <span class="series-available-title">${escapeHtml(p.title)}</span>
@@ -3664,7 +3732,7 @@
       ? seriesList.map(series => `
           <button type="button" class="series-available-item" data-batch-series="${escapeAttr(series.id)}">
             <span class="series-available-title">${escapeHtml(series.name)}</span>
-            <span class="series-available-action">${(series.promptIds || []).length} ${escapeHtml(i18n.t('series_steps_unit'))} +</span>
+            <span class="series-available-action">${(series.steps || []).length} ${escapeHtml(i18n.t('series_steps_unit'))} +</span>
           </button>`).join('')
       : `<button type="button" class="series-available-item" data-batch-series-new="1">
            <span class="series-available-title">${escapeHtml(i18n.t('series_new'))}</span>
@@ -3682,9 +3750,11 @@
     const visible = await getVisiblePrompts();
     const picked = visible.filter(p => selectedPromptIds.has(p.id)).map(p => p.id);
     const existing = series.promptIds || [];
-    const merged = existing.concat(picked.filter(id => !existing.includes(id)));
+    // Selected prompts land as their own steps, never as alternatives
+    const steps = (series.steps || []).map(step => step.slice());
+    picked.filter(id => !existing.includes(id)).forEach(id => steps.push([id]));
 
-    await Storage.setSeriesPrompts(seriesId, merged);
+    await Storage.setSeriesSteps(seriesId, steps);
     closeAllModals();
     exitBatchMode();
     await renderAll();
@@ -3756,35 +3826,49 @@
     endSeriesEditDrag();
     if (target === id) return;
 
-    // Dragged up from "添加提示词": insert at the dropped position
+    const flat = seriesDraftFlat();
+    const targetStep = target ? findDraftStep(target) : -1;
+
+    // Dropping onto a row = "make it an alternative of that step"; dropping on
+    // empty space = its own new step at the end.
     if (from === 'available') {
-      if (seriesDraftIds.includes(id)) return;   // already a step
-      const order = seriesDraftIds.slice();
-      let insertAt = order.length;
-      if (target) {
-        const targetIndex = order.indexOf(target);
-        if (targetIndex !== -1) insertAt = after ? targetIndex + 1 : targetIndex;
+      if (flat.includes(id)) return;   // already in the draft
+      if (targetStep === -1) {
+        seriesDraftSteps.push([id]);
+      } else {
+        const step = seriesDraftSteps[targetStep];
+        const at = step.indexOf(target);
+        step.splice(after ? at + 1 : at, 0, id);
       }
-      order.splice(insertAt, 0, id);
-      seriesDraftIds = order;
       renderSeriesEditor();
       return;
     }
 
-    // Dragged within the steps: reorder
-    const current = seriesDraftIds.indexOf(id);
-    if (current === -1) return;
-    const order = seriesDraftIds.slice();
-    order.splice(current, 1);
+    const fromStep = findDraftStep(id);
+    if (fromStep === -1) return;
 
-    let insertAt = order.length;   // no target -> end of the list
-    if (target) {
-      const targetIndex = order.indexOf(target);
-      if (targetIndex !== -1) insertAt = after ? targetIndex + 1 : targetIndex;
+    if (targetStep === -1) {
+      removeDraftPrompt(id);
+      seriesDraftSteps.push([id]);
+      renderSeriesEditor();
+      return;
     }
-    order.splice(insertAt, 0, id);
 
-    seriesDraftIds = order;
+    if (fromStep === targetStep) {
+      // same step -> reorder the alternatives
+      const step = seriesDraftSteps[fromStep];
+      step.splice(step.indexOf(id), 1);
+      const at = step.indexOf(target);
+      step.splice(after ? at + 1 : at, 0, id);
+      renderSeriesEditor();
+      return;
+    }
+
+    // different step -> move it there as another alternative
+    removeDraftPrompt(id);
+    const step = seriesDraftSteps[findDraftStep(target)];
+    const at = step.indexOf(target);
+    step.splice(after ? at + 1 : at, 0, id);
     renderSeriesEditor();
   }
 
@@ -3803,8 +3887,8 @@
     e.preventDefault();
     const id = seriesEditDrag.id;
     endSeriesEditDrag();
-    if (!seriesDraftIds.includes(id)) return;
-    seriesDraftIds = seriesDraftIds.filter(item => item !== id);
+    if (!seriesDraftFlat().includes(id)) return;
+    removeDraftPrompt(id);
     renderSeriesEditor();
   }
 
@@ -3814,7 +3898,7 @@
       showToast(i18n.t('toast_series_need_name'), 'error');
       return;
     }
-    if (!seriesDraftIds.length) {
+    if (!seriesDraftFlat().length) {
       showToast(i18n.t('toast_series_empty'), 'error');
       return;
     }
@@ -3822,7 +3906,7 @@
     const saved = await Storage.saveSeries({
       id: editingSeriesId || undefined,
       name,
-      promptIds: seriesDraftIds,
+      steps: seriesDraftSteps,
     });
     if (!saved) {
       showToast(i18n.t('toast_series_need_name'), 'error');
@@ -3894,21 +3978,37 @@
 
     const series = (await Storage.getSeries()).find(s => s.id === seriesId);
     if (!series) return;
-    const before = (series.promptIds || []).slice();
-    const from = before.indexOf(promptId);
-    if (from === -1) return;
 
-    const order = before.slice();
-    order.splice(from, 1);
-    let insertAt = order.length;
-    if (target) {
-      const idx = order.indexOf(target);
-      if (idx !== -1) insertAt = after ? idx + 1 : idx;
+    const steps = (series.steps || []).map(step => step.slice());
+    const before = steps.map(step => step.join(',')).join('|');
+    const fromStep = steps.findIndex(step => step.includes(promptId));
+    if (fromStep === -1) return;
+
+    if (!target) {
+      // dropped past the last row -> move that step to the end
+      const [moved] = steps.splice(fromStep, 1);
+      steps.push(moved);
+    } else {
+      const toStep = steps.findIndex(step => step.includes(target));
+      if (toStep === -1) return;
+
+      if (toStep === fromStep) {
+        // same step: reorder the alternatives
+        const step = steps[fromStep];
+        step.splice(step.indexOf(promptId), 1);
+        const at = step.indexOf(target);
+        step.splice(after ? at + 1 : at, 0, promptId);
+      } else {
+        // different step: the whole step moves, keeping its alternatives
+        const [moved] = steps.splice(fromStep, 1);
+        const idx = fromStep < toStep ? toStep - 1 : toStep;
+        steps.splice(after ? idx + 1 : idx, 0, moved);
+      }
     }
-    order.splice(insertAt, 0, promptId);
-    if (order.join('\u0000') === before.join('\u0000')) return;
 
-    await Storage.setSeriesPrompts(seriesId, order);
+    if (steps.map(step => step.join(',')).join('|') === before) return;
+
+    await Storage.setSeriesSteps(seriesId, steps);
     await renderSeries();
   }
 
@@ -3918,23 +4018,50 @@
     const series = seriesList.find(s => s.id === seriesId);
     if (!series) return;
     const byId = new Map(prompts.map(p => [p.id, p]));
-    const steps = (series.promptIds || []).map(id => byId.get(id)).filter(Boolean);
+    // Each playback step is the group of alternatives for that position
+    const steps = (series.steps || [])
+      .map(ids => ids.map(id => byId.get(id)).filter(Boolean))
+      .filter(group => group.length);
     if (!steps.length) {
       showToast(i18n.t('toast_series_empty'), 'error');
       return;
     }
 
-    seriesPlay = { id: series.id, name: series.name, steps, index: 0, inserted: false };
+    seriesPlay = { id: series.id, name: series.name, steps, index: 0, choice: 0, inserted: false };
     renderSeriesPlay();
     openModal('series-play-modal');
+  }
+
+  /** The prompt currently selected in the playback step (honours the branch). */
+  function currentSeriesStep() {
+    if (!seriesPlay) return null;
+    const group = seriesPlay.steps[seriesPlay.index] || [];
+    if (!group.length) return null;
+    const choice = Math.min(seriesPlay.choice || 0, group.length - 1);
+    return group[choice];
   }
 
   function renderSeriesPlay() {
     if (!seriesPlay) return;
     const { steps, index } = seriesPlay;
     const total = steps.length;
-    const prompt = steps[index];
+    const group = steps[index] || [];
+    const choice = Math.min(seriesPlay.choice || 0, Math.max(0, group.length - 1));
+    const prompt = group[choice];
     const isLast = index >= total - 1;
+
+    // Branch picker: only rendered when this step has more than one version
+    const choicesEl = document.getElementById('series-play-choices');
+    if (choicesEl) {
+      const hasChoice = group.length > 1;
+      choicesEl.classList.toggle('hidden', !hasChoice);
+      choicesEl.innerHTML = hasChoice
+        ? `<span class="series-play-choose-label">${escapeHtml(i18n.t('series_play_choose', String(group.length)))}</span>` +
+          group.map((item, i) => `<button type="button"
+              class="series-play-choice${i === choice ? ' is-active' : ''}" data-choice="${i}">
+              ${String.fromCharCode(65 + i)} · ${escapeHtml(item.title)}</button>`).join('')
+        : '';
+    }
 
     document.getElementById('series-play-title').textContent = seriesPlay.name;
     document.getElementById('series-play-progress').textContent =
@@ -3966,13 +4093,14 @@
       return;
     }
     seriesPlay.index += 1;
+    seriesPlay.choice = 0;
     seriesPlay.inserted = false;
     renderSeriesPlay();
   }
 
   async function insertSeriesStep() {
     if (!seriesPlay) return;
-    const prompt = seriesPlay.steps[seriesPlay.index];
+    const prompt = currentSeriesStep();
     if (!prompt) return;
 
     const content = await resolvePromptContent(prompt, 'insert');
