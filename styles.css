@@ -3634,9 +3634,17 @@ select.pv-select-native {
   gap: 6px;
 }
 
-.scratch-btn {
-  padding: 5px 10px;
+/* Both header actions are text buttons of the exact same height */
+.tab-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
   font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .scratch-hint {

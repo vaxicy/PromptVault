@@ -4107,7 +4107,15 @@
       return;
     }
     try {
-      await chrome.tabs.sendMessage(tab.id, { action: 'runScratch' });
+      const result = await chrome.tabs.sendMessage(tab.id, { action: 'runScratch' });
+      if (result && result.ok === false && result.reason === 'disabled') {
+        showToast(i18n.t('scratch_panel_off'), 'error');
+        return;
+      }
+      if (result && result.ok === false && result.reason === 'busy') {
+        showToast(i18n.t('scratch_busy'), 'error');
+        return;
+      }
       showToast(i18n.t('scratch_started'), 'success');
       closeAllModals();
     } catch (err) {
@@ -5031,6 +5039,19 @@
     const autoSendCheckbox = document.getElementById('setting-auto-send');
     if (autoSendCheckbox) autoSendCheckbox.checked = settings.autoSendAfterInsert === true;
 
+    // Automation group: in-page panel, its behaviour, and step timeout
+    const automation = settings.automation || {};
+    const autoPanel = document.getElementById('setting-auto-panel');
+    if (autoPanel) autoPanel.checked = automation.panel !== false;
+    const autoPanelSend = document.getElementById('setting-auto-send-panel');
+    if (autoPanelSend) autoPanelSend.checked = automation.autoSend !== false;
+    const autoPanelWait = document.getElementById('setting-auto-wait');
+    if (autoPanelWait) autoPanelWait.checked = automation.waitForReply !== false;
+    const autoClear = document.getElementById('setting-auto-clear');
+    if (autoClear) autoClear.checked = automation.clearScratchAfterRun !== false;
+    const stepTimeout = document.getElementById('setting-step-timeout');
+    if (stepTimeout) stepTimeout.value = String(automation.stepTimeoutMin || 3);
+
     // Load drag-to-reorder (defaults to on)
     enableDragSort = settings.enableDragSort !== false;
     const dragSortCheckbox = document.getElementById('setting-drag-sort');
@@ -5063,6 +5084,15 @@
     const newDefaultFolder = document.getElementById('setting-default-folder').value;
     const newDisplayMode = document.getElementById('setting-display-mode').value;
     const newEnableTrash = document.getElementById('setting-enable-trash')?.checked ?? false;
+
+    // Automation group (one object, so the whole block is replaced atomically)
+    const newAutomation = {
+      panel: document.getElementById('setting-auto-panel')?.checked ?? true,
+      autoSend: document.getElementById('setting-auto-send-panel')?.checked ?? true,
+      waitForReply: document.getElementById('setting-auto-wait')?.checked ?? true,
+      clearScratchAfterRun: document.getElementById('setting-auto-clear')?.checked ?? true,
+      stepTimeoutMin: Number(document.getElementById('setting-step-timeout')?.value) || 3,
+    };
 
     // Detect what changed
     const langChanged = newLang !== settings.locale;
@@ -5098,6 +5128,7 @@
     settings.defaultFolder = newDefaultFolder;
     settings.displayMode = newDisplayMode;
     settings.enableTrash = newEnableTrash;
+    settings.automation = newAutomation;
 
     await Storage.saveSettings(settings);
 

@@ -220,13 +220,8 @@
         <div class="tab-header">
           <h2 data-i18n="tab_series">系列</h2>
           <div class="tab-header-actions">
-            <button id="btn-scratch" class="secondary-btn scratch-btn" data-i18n="scratch_btn">临时</button>
-            <button id="btn-new-series" class="primary-btn">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                <line x1="12" y1="5" x2="12" y2="19"></line>
-                <line x1="5" y1="12" x2="19" y2="12"></line>
-              </svg>
-            </button>
+            <button id="btn-scratch" class="secondary-btn tab-action-btn" data-i18n="scratch_btn">临时</button>
+            <button id="btn-new-series" class="primary-btn tab-action-btn" data-i18n="series_new_btn">新建</button>
           </div>
         </div>
         <div id="series-list" class="items-list"></div>
@@ -553,6 +548,47 @@
         <button class="modal-close">&times;</button>
       </div>
       <div class="modal-body">
+        <div class="settings-section">
+          <h3 data-i18n="settings_automation">自动化</h3>
+          <div class="form-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="setting-auto-panel">
+              <span data-i18n="settings_auto_panel">在网页右下角显示执行面板</span>
+            </label>
+            <p class="setting-hint" data-i18n="settings_auto_panel_hint">关闭后不再注入圆球，Alt+Shift+S 也不会打开</p>
+          </div>
+          <div class="form-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="setting-auto-send-panel">
+              <span data-i18n="settings_auto_send_panel">自动发送</span>
+            </label>
+            <p class="setting-hint" data-i18n="settings_gpt_only">仅 ChatGPT 生效</p>
+          </div>
+          <div class="form-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="setting-auto-wait">
+              <span data-i18n="settings_auto_wait_panel">等回复完成再自动进入下一步</span>
+            </label>
+            <p class="setting-hint" data-i18n="settings_gpt_only">仅 ChatGPT 生效</p>
+          </div>
+          <div class="form-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="setting-auto-clear">
+              <span data-i18n="settings_auto_clear">临时清单执行完自动清空</span>
+            </label>
+            <p class="setting-hint" data-i18n="settings_auto_clear_hint">关闭后会保留清单，方便再跑一次</p>
+          </div>
+          <div class="form-group">
+            <label for="setting-step-timeout" data-i18n="settings_step_timeout">每步最长等待</label>
+            <select id="setting-step-timeout">
+              <option value="3" data-i18n="settings_step_3">3 分钟</option>
+              <option value="5" data-i18n="settings_step_5">5 分钟</option>
+              <option value="10" data-i18n="settings_step_10">10 分钟</option>
+            </select>
+          </div>
+          <p class="setting-hint" data-i18n="settings_automation_note">自动发送与自动等待目前只支持 ChatGPT；其它站点为「插入后由你手动发送」，回复结束时仍会自动插入下一条。</p>
+        </div>
+
         <div class="settings-section">
           <h3 data-i18n="settings_preferences">偏好设置</h3>
           <!-- View first: how the list is laid out -->

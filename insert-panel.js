@@ -54,6 +54,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         detailOpen: '点开查看全文',
         missing: '（提示词已删除）',
         scratchDone: '临时清单已完成（已清空）',
+        scratchDoneKept: '临时清单已完成',
       },
       en: {
         title: 'Series',
@@ -95,6 +96,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         detailOpen: 'Tap to see the whole prompt',
         missing: '(prompt deleted)',
         scratchDone: 'Scratch list finished (cleared)',
+        scratchDoneKept: 'Scratch list finished',
       },
     };
 
@@ -122,6 +124,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       scratchQuery: '',
       runKind: 'series',   // 'series' | 'scratch'
       runTitle: '',
+      // Mirrors settings.automation (the settings dialog is the source of truth)
+      automation: {
+        panel: true,
+        autoSend: true,
+        waitForReply: true,
+        clearScratchAfterRun: true,
+        stepTimeoutMin: 3,
+      },
       autoSend: canAutoSend,
       waitReply: true,
       position: { right: 18, bottom: 96 },
@@ -157,7 +167,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-panel.hidden { display: none; }
       .pv-head {
         display: flex; align-items: center; gap: 6px;
-        height: 40px; padding: 0 10px;
+        height: 40px; padding: 0 16px;
         border-bottom: 1px solid #eee;
         font-size: 12px; font-weight: 600;
       }
@@ -169,7 +179,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         color: #888; cursor: pointer;
       }
       .pv-icon-btn:hover { background: rgba(128, 128, 128, 0.16); color: #111; }
-      .pv-icon-btn.is-off { visibility: hidden; }
+      .pv-icon-btn.is-off { display: none; }
       .pv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .pv-detail-title { font-size: 12px; font-weight: 600; margin-bottom: 6px; }
       .pv-detail-body {
@@ -225,8 +235,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
       .pv-slist::-webkit-scrollbar { width: 0; height: 0; }
       .pv-srow {
-        display: flex; align-items: flex-start; gap: 4px; padding: 3px 4px;
-        border: 1px solid #eee; border-radius: 6px; margin-bottom: 4px; font-size: 11px;
+        display: flex; align-items: flex-start; gap: 6px; padding: 7px 10px;
+        border: 1px solid #eee; border-radius: 8px; margin-bottom: 6px; font-size: 11px;
       }
       .pv-srow-idx { width: 14px; text-align: center; color: #999; flex-shrink: 0; padding-top: 4px; }
       .pv-srow-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-top: 3px; }
@@ -238,6 +248,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-srow-edit:focus { outline: none; }
       .pv-srow-tools { display: flex; align-items: center; gap: 2px; padding-top: 2px; }
       .pv-run-title { font-size: 11px; color: #888; margin-bottom: 4px; }
+      .pv-add-line {
+        width: 100%; min-height: 30px; margin-bottom: 8px;
+        border: 1px dashed #ccc; border-radius: 8px; background: transparent;
+        color: #777; font-family: inherit; font-size: 11px; cursor: pointer;
+      }
+      .pv-add-line:hover { color: #111; border-color: #111; }
       .pv-foot { border-top: 1px solid #eee; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
       .pv-opt { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #444; }
       .pv-opt input { margin: 0; }
@@ -246,8 +262,9 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-warn { font-size: 11px; color: #a26a00; line-height: 1.4; }
       .pv-actions { display: flex; gap: 8px; }
       .pv-btn {
-        flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #ddd;
+        flex: 1; min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #ddd;
         background: #fff; color: #111; font-size: 12px; font-weight: 600; cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center;
       }
       .pv-btn:hover { border-color: #111; }
       .pv-btn.primary { background: #111; border-color: #111; color: #fff; }
@@ -260,6 +277,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         .pv-row { background: #1b1b1b; color: #f2f2f2; border-color: #333; }
         .pv-row span, .pv-progress, .pv-empty { color: #9a9a9a; }
         .pv-btn { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
+        .pv-add-line { border-color: #3a3a3a; color: #9a9a9a; }
+        .pv-add-line:hover { border-color: #f2f2f2; color: #f2f2f2; }
         .pv-btn.primary { background: #f2f2f2; color: #111; border-color: #f2f2f2; }
         .pv-status { color: #ddd; }
         .pv-mini { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
@@ -288,6 +307,30 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       state.series = seriesList.filter(s => s.inRunList && (s.steps || []).length);
       state.prompts = new Map(prompts.map(p => [p.id, p]));
       state.scratch = scratch;
+    }
+
+    /** Read the automation settings and mirror them into the panel state. */
+    async function loadAutomation() {
+      const settings = await Storage.getSettings();
+      const a = (settings && settings.automation) || {};
+      state.automation = {
+        panel: a.panel !== false,
+        autoSend: a.autoSend !== false,
+        waitForReply: a.waitForReply !== false,
+        clearScratchAfterRun: a.clearScratchAfterRun !== false,
+        stepTimeoutMin: Number(a.stepTimeoutMin) || 3,
+      };
+      state.autoSend = canAutoSend && state.automation.autoSend;
+      state.waitReply = state.automation.waitForReply;
+      return state.automation;
+    }
+
+    function saveAutomation() {
+      try {
+        Storage.saveSettings({ automation: state.automation });
+      } catch (err) {
+        console.warn('[PromptVault] automation save failed:', err);
+      }
     }
 
     function resolveContent(prompt) {
@@ -413,7 +456,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         <div class="pv-slist">${rows}</div>`;
 
       foot.innerHTML = `
-        <button class="pv-btn" data-action="scratch-new">${escapeHtml(T('scratchNewRow'))}</button>
+        <button class="pv-add-line" data-action="scratch-new">${escapeHtml(T('scratchNewRow'))}</button>
         <div class="pv-actions">
           <button class="pv-btn" data-action="back">${escapeHtml(T('back'))}</button>
           <button class="pv-btn primary" data-action="scratch-start"
@@ -517,12 +560,13 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
     /** Shared options for series and scratch runs. */
     function runOptions() {
+      const minutes = Math.max(1, state.automation.stepTimeoutMin || 3);
       return {
-        autoSend: canAutoSend && state.autoSend,
-        waitForReply: state.waitReply,
+        autoSend: canAutoSend && state.automation.autoSend,
+        waitForReply: state.automation.waitForReply,
         settleMs: 1200,
-        // image generation can take minutes
-        stepTimeoutMs: 180000,
+        // image generation can take minutes; the user picks 3 / 5 / 10
+        stepTimeoutMs: minutes * 60000,
       };
     }
 
@@ -650,9 +694,13 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           state.canPause = false;
           // A scratch list is used once: clear it so the next run starts fresh
           if (state.runKind === 'scratch') {
-            state.scratch = [];
-            Storage.clearScratchRun();
-            setRunStatus(T('scratchDone'), '');
+            if (state.automation.clearScratchAfterRun) {
+              state.scratch = [];
+              Storage.clearScratchRun();
+              setRunStatus(T('scratchDone'), '');
+            } else {
+              setRunStatus(T('scratchDoneKept'), '');
+            }
           } else {
             setRunStatus(T('done'), '');
           }
@@ -687,13 +735,15 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         return;
       }
       if (action === 'opt-autosend') {
-        state.autoSend = Boolean(target.checked);
-        saveOptions();
+        state.automation.autoSend = Boolean(target.checked);
+        state.autoSend = canAutoSend && state.automation.autoSend;
+        saveAutomation();
         return;
       }
       if (action === 'opt-wait') {
-        state.waitReply = Boolean(target.checked);
-        saveOptions();
+        state.automation.waitForReply = Boolean(target.checked);
+        state.waitReply = state.automation.waitForReply;
+        saveAutomation();
         return;
       }
       if (action === 'start') {
@@ -882,6 +932,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
     async function mount() {
       if (host) return;
+      await loadAutomation();
+      if (!state.automation.panel) return;   // disabled in Settings → no ball
       host = document.createElement('div');
       host.id = 'promptvault-panel-host';
       host.style.all = 'initial';
@@ -975,6 +1027,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         if (!message || message.action !== 'runScratch') return;
         (async () => {
           if (!host) await mount();
+          if (!state.automation.panel || !panel) {
+            respond({ ok: false, reason: 'disabled' });
+            return;
+          }
           const items = await Storage.getScratchRun();
           if (!items.length) {
             respond({ ok: false, reason: 'empty' });
@@ -998,10 +1054,28 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
       chrome.storage.onChanged.addListener((changes, area) => {
         if (area !== 'local' || !changes.promptvault_data) return;
-        const runner = window.PromptVaultSeriesRunner;
-        if (runner && runner.isRunning()) return;
-        loadData().then(() => {
-          if (panel && !panel.classList.contains('hidden') && state.view === 'list') render();
+
+        loadAutomation().then(automation => {
+          const runner = window.PromptVaultSeriesRunner;
+
+          // Master switch turned off: stop the run and remove the panel
+          if (!automation.panel) {
+            if (runner && runner.isRunning()) runner.stop();
+            if (host) {
+              host.remove();
+              host = null;
+              root = null;
+              panel = null;
+              body = null;
+              foot = null;
+            }
+            return;
+          }
+
+          if (runner && runner.isRunning()) return;
+          loadData().then(() => {
+            if (panel && !panel.classList.contains('hidden') && state.view === 'list') render();
+          });
         });
       });
     }
@@ -1011,6 +1085,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       // e.code is layout independent: Alt+Shift+S yields "ß" on some layouts
       if (e.code !== 'KeyS' && String(e.key).toLowerCase() !== 's') return;
       e.preventDefault();
+      if (state.automation && state.automation.panel === false) return;
       if (!host) mount();
       else onAction('open');
     });
