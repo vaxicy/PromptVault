@@ -3626,3 +3626,169 @@ select.pv-select-native {
   font-weight: 600;
   background: rgba(74, 144, 226, 0.12);
 }
+
+/* ========== Scratch run (temporary list) ========== */
+.tab-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.scratch-btn {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.scratch-hint {
+  margin: -2px 0 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.scratch-text-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.scratch-text-row.hidden {
+  display: none;
+}
+
+.scratch-text-row textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.scratch-text-row .primary-btn.small {
+  padding: 6px 10px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.series-available.compact {
+  max-height: 150px;
+}
+
+.scratch-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.scratch-clear {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.scratch-clear:hover {
+  color: var(--danger);
+}
+
+.scratch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.scratch-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: rgba(128, 128, 128, 0.06);
+  font-size: 12px;
+  cursor: grab;
+  user-select: none;
+}
+
+.scratch-item:active {
+  cursor: grabbing;
+}
+
+.scratch-item.is-dragging {
+  opacity: 0.4;
+}
+
+.scratch-item.is-drop-before {
+  box-shadow: 0 -2px 0 0 var(--accent-primary);
+}
+
+.scratch-item.is-drop-after {
+  box-shadow: 0 2px 0 0 var(--accent-primary);
+}
+
+.scratch-item-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(128, 128, 128, 0.18);
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.scratch-item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.scratch-item-title.is-text {
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.scratch-item-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.16);
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.scratch-item-remove {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.scratch-item-remove:hover {
+  color: var(--danger);
+}

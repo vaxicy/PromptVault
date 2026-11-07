@@ -457,6 +457,50 @@
     document.getElementById('btn-series-create-prompt')?.addEventListener('click', () => {
       openPromptModal(null, { fromSeries: true });
     });
+
+    // Scratch run (temporary list)
+    document.getElementById('btn-scratch')?.addEventListener('click', openScratchModal);
+    document.getElementById('scratch-search')?.addEventListener('input', (e) => {
+      scratchQuery = e.target.value;
+      renderScratch();
+    });
+    document.getElementById('scratch-available')?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-scratch-add]');
+      if (!btn) return;
+      scratchItems.push({ promptId: btn.dataset.scratchAdd });   // duplicates allowed
+      await commitScratch();
+      renderScratch();
+    });
+    document.getElementById('scratch-list')?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-remove-index]');
+      if (!btn) return;
+      scratchItems.splice(Number(btn.dataset.removeIndex), 1);
+      await commitScratch();
+      renderScratch();
+    });
+    document.getElementById('btn-scratch-clear')?.addEventListener('click', async () => {
+      scratchItems = [];
+      await commitScratch();
+      renderScratch();
+    });
+    document.getElementById('btn-scratch-text')?.addEventListener('click', () => {
+      const row = document.getElementById('scratch-text-row');
+      if (!row) return;
+      row.classList.toggle('hidden');
+      if (!row.classList.contains('hidden')) document.getElementById('scratch-text-input')?.focus();
+    });
+    document.getElementById('btn-scratch-text-add')?.addEventListener('click', async () => {
+      const input = document.getElementById('scratch-text-input');
+      const text = input ? input.value.trim() : '';
+      if (!text) return;
+      scratchItems.push({ text });
+      if (input) input.value = '';
+      document.getElementById('scratch-text-row')?.classList.add('hidden');
+      await commitScratch();
+      renderScratch();
+    });
+    document.getElementById('btn-scratch-run')?.addEventListener('click', runScratchOnPage);
+    initScratchDrag();
     document.getElementById('btn-series-save')?.addEventListener('click', saveSeriesFromModal);
     document.getElementById('series-name')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -3546,6 +3590,12 @@
   let seriesSearchQuery = ''; // filter for the "add prompt" list in the editor
   let seriesFolderCache = []; // folders, for the same search ranking as the list
   let pendingSeriesCreate = false; // prompt editor opened from the series editor
+
+  // Scratch run: a throwaway, unnamed list of prompts / raw text. Not a series.
+  let scratchItems = [];      // [{ promptId } | { text }]
+  let scratchQuery = '';
+  let scratchPrompts = [];
+  let scratchFolders = [];
   let seriesPromptCache = [];
   let seriesDrag = null;      // { seriesId, promptId, target, after }
   let seriesEditDrag = null;  // { id, target, after } — reordering inside the modal
@@ -3871,6 +3921,168 @@
               <span class="series-available-action">+ ${escapeHtml(i18n.t('series_add_step'))}</span>
             </button>`).join('')
         : `<p class="series-edit-empty">${escapeHtml(query ? i18n.t('series_no_match') : i18n.t('series_no_prompts'))}</p>`);
+  }
+
+  // ========== Scratch run (temporary, nothing is saved) ==========
+
+  async function openScratchModal() {
+    const [prompts, folders, items] = await Promise.all([
+      Storage.getPrompts(),
+      Storage.getFolders(),
+      Storage.getScratchRun(),
+    ]);
+    scratchPrompts = prompts;
+    scratchFolders = folders;
+    scratchItems = items;
+    scratchQuery = '';
+
+    const search = document.getElementById('scratch-search');
+    if (search) {
+      search.value = '';
+      search.placeholder = i18n.t('scratch_search_placeholder');
+    }
+    const textRow = document.getElementById('scratch-text-row');
+    if (textRow) textRow.classList.add('hidden');
+    const textInput = document.getElementById('scratch-text-input');
+    if (textInput) {
+      textInput.value = '';
+      textInput.placeholder = i18n.t('scratch_text_placeholder');
+    }
+
+    renderScratch();
+    openModal('scratch-modal');
+  }
+
+  function scratchLabel(item) {
+    if (item.promptId) {
+      const prompt = scratchPrompts.find(p => p.id === item.promptId);
+      return prompt ? prompt.title : i18n.t('scratch_missing_prompt');
+    }
+    return item.text || '';
+  }
+
+  function renderScratch() {
+    const list = document.getElementById('scratch-list');
+    const available = document.getElementById('scratch-available');
+    if (!list || !available) return;
+
+    list.innerHTML = scratchItems.length
+      ? scratchItems.map((item, index) => `
+          <div class="scratch-item" draggable="true" data-index="${index}">
+            <span class="scratch-item-index">${index + 1}</span>
+            <span class="scratch-item-title${item.text ? ' is-text' : ''}">${escapeHtml(scratchLabel(item))}</span>
+            ${item.text ? `<span class="scratch-item-tag">${escapeHtml(i18n.t('scratch_text_tag'))}</span>` : ''}
+            <button type="button" class="scratch-item-remove" data-remove-index="${index}">&times;</button>
+          </div>`).join('')
+      : `<p class="series-edit-empty">${escapeHtml(i18n.t('scratch_empty'))}</p>`;
+
+    const query = scratchQuery.trim();
+    const filtered = query
+      ? Storage.filterAndRankPrompts(scratchPrompts, query, { folders: scratchFolders })
+      : scratchPrompts;
+    const inList = scratchItems.filter(item => item.promptId).length;
+
+    available.innerHTML =
+      `<div class="series-available-meta">${escapeHtml(i18n.t('scratch_meta', String(filtered.length), String(inList)))}</div>` +
+      (filtered.length
+        ? filtered.map(p => `<button type="button" class="series-available-item" data-scratch-add="${escapeAttr(p.id)}">
+              <span class="series-available-title">${escapeHtml(p.title)}</span>
+              <span class="series-available-action">+ ${escapeHtml(i18n.t('scratch_add_item'))}</span>
+            </button>`).join('')
+        : `<p class="series-edit-empty">${escapeHtml(i18n.t('series_no_match'))}</p>`);
+
+    const runBtn = document.getElementById('btn-scratch-run');
+    if (runBtn) runBtn.disabled = !scratchItems.length;
+  }
+
+  async function commitScratch() {
+    await Storage.saveScratchRun(scratchItems);
+  }
+
+  /** Hand the list to the in-page panel, which runs it right away. */
+  async function runScratchOnPage() {
+    if (!scratchItems.length) {
+      showToast(i18n.t('scratch_nothing'), 'error');
+      return;
+    }
+    await commitScratch();
+
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = tabs && tabs[0];
+    if (!tab || !tab.id) {
+      showToast(i18n.t('scratch_unreachable'), 'error');
+      return;
+    }
+    try {
+      await chrome.tabs.sendMessage(tab.id, { action: 'runScratch' });
+      showToast(i18n.t('scratch_started'), 'success');
+      closeAllModals();
+    } catch (err) {
+      showToast(i18n.t('scratch_unreachable'), 'error');
+    }
+  }
+
+  /** Linear drag reorder for the temporary list (no step merging here). */
+  function initScratchDrag() {
+    const list = document.getElementById('scratch-list');
+    if (!list || list.dataset.pvBound === '1') return;
+    list.dataset.pvBound = '1';
+
+    let from = -1;
+    list.addEventListener('dragstart', (e) => {
+      const row = e.target.closest('.scratch-item');
+      if (!row) return;
+      from = Number(row.dataset.index);
+      row.classList.add('is-dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', String(from));
+      }
+    });
+    list.addEventListener('dragover', (e) => {
+      if (from < 0) return;
+      const row = e.target.closest('.scratch-item');
+      if (!row) return;
+      e.preventDefault();
+      list.querySelectorAll('.is-drop-before, .is-drop-after')
+        .forEach(el => el.classList.remove('is-drop-before', 'is-drop-after'));
+      const rect = row.getBoundingClientRect();
+      row.classList.add((e.clientY - rect.top) > rect.height / 2 ? 'is-drop-after' : 'is-drop-before');
+    });
+    list.addEventListener('drop', async (e) => {
+      if (from < 0) return;
+      const row = e.target.closest('.scratch-item');
+      if (!row) return;
+      e.preventDefault();
+
+      const target = Number(row.dataset.index);
+      const rect = row.getBoundingClientRect();
+      const after = (e.clientY - rect.top) > rect.height / 2;
+      const moved = scratchItems[from];
+      const anchor = scratchItems[target];
+      from = -1;
+      if (!moved || !anchor || moved === anchor) {
+        renderScratch();
+        return;
+      }
+
+      const rest = scratchItems.filter(item => item !== moved);
+      const at = rest.indexOf(anchor);
+      rest.splice(after ? at + 1 : at, 0, moved);
+      scratchItems = rest;
+      await commitScratch();
+      renderScratch();
+    });
+
+    const clearMarks = () => {
+      from = -1;
+      list.querySelectorAll('.scratch-item').forEach(el =>
+        el.classList.remove('is-dragging', 'is-drop-before', 'is-drop-after'));
+    };
+    list.addEventListener('dragend', clearMarks);
+    list.addEventListener('dragleave', (e) => {
+      if (!list.contains(e.relatedTarget)) clearMarks();
+    });
   }
 
   // ---- batch mode: drop the selected prompts into a series ----

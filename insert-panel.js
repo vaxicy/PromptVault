@@ -40,6 +40,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         errInsert: '插入失败，已暂停',
         errSend: '没能发送出去，已暂停',
         errTimeout: '等待超时，已暂停',
+        scratch: '临时清单',
+        scratchNew: '＋ 临时',
+        scratchEmpty: '清单是空的，点下面的提示词加入',
+        scratchSearch: '搜索提示词…',
+        scratchList: '执行清单',
+        scratchAddHint: '点一条加入清单',
+        scratchBack: '返回',
+        scratchDone: '临时清单已完成（已清空）',
       },
       en: {
         title: 'Series',
@@ -67,6 +75,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         errInsert: 'Insert failed — paused',
         errSend: 'Could not send — paused',
         errTimeout: 'Timed out — paused',
+        scratch: 'Scratch list',
+        scratchNew: '+ Scratch',
+        scratchEmpty: 'Empty — tap a prompt below to add it',
+        scratchSearch: 'Search prompts…',
+        scratchList: 'Run list',
+        scratchAddHint: 'Tap one to add it',
+        scratchBack: 'Back',
+        scratchDone: 'Scratch list finished (cleared)',
       },
     };
 
@@ -88,6 +104,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       series: [],
       prompts: new Map(),
       picked: '',
+      scratch: [],         // temporary list: [{ promptId } | { text }]
+      scratchQuery: '',
+      runKind: 'series',   // 'series' | 'scratch'
+      runTitle: '',
       autoSend: canAutoSend,
       waitReply: true,
       position: { right: 18, bottom: 96 },
@@ -138,6 +158,32 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-row span { color: #888; flex-shrink: 0; }
       .pv-empty { padding: 12px 4px; font-size: 12px; color: #999; line-height: 1.5; }
       .pv-empty span { display: block; margin-top: 6px; font-size: 11px; color: #aaa; }
+      .pv-scratch-row { cursor: default; align-items: center; }
+      .pv-mini {
+        border: 1px solid #ddd; background: #fff; color: #111; border-radius: 6px;
+        font-size: 11px; padding: 2px 7px; cursor: pointer; font-family: inherit;
+      }
+      .pv-mini:hover { border-color: #111; }
+      .pv-sub { margin: 8px 0 4px; font-size: 10px; color: #999; }
+      .pv-slist { max-height: 150px; overflow-y: auto; }
+      .pv-srow {
+        display: flex; align-items: center; gap: 4px; padding: 3px 4px;
+        border: 1px solid #eee; border-radius: 6px; margin-bottom: 4px; font-size: 11px;
+      }
+      .pv-srow-idx { width: 14px; text-align: center; color: #999; flex-shrink: 0; }
+      .pv-srow-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .pv-input {
+        width: 100%; padding: 5px 8px; border: 1px solid #ddd; border-radius: 6px;
+        font-size: 12px; font-family: inherit; box-sizing: border-box;
+      }
+      .pv-cands { max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+      .pv-cand {
+        text-align: left; padding: 5px 8px; border: 1px dashed #ddd; border-radius: 6px;
+        background: transparent; font-size: 11px; cursor: pointer; color: inherit;
+        font-family: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .pv-cand:hover { border-color: #111; }
+      .pv-run-title { font-size: 11px; color: #888; margin-bottom: 4px; }
       .pv-foot { border-top: 1px solid #eee; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
       .pv-opt { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #444; }
       .pv-opt input { margin: 0; }
@@ -162,6 +208,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         .pv-btn { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
         .pv-btn.primary { background: #f2f2f2; color: #111; border-color: #f2f2f2; }
         .pv-status { color: #ddd; }
+        .pv-mini { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
+        .pv-srow { border-color: #2c2c2c; }
+        .pv-input { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
+        .pv-cand { border-color: #3a3a3a; color: #e6e6e6; }
       }
     `;
 
@@ -173,10 +223,15 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     }
 
     async function loadData() {
-      const [seriesList, prompts] = await Promise.all([Storage.getSeries(), Storage.getPrompts()]);
+      const [seriesList, prompts, scratch] = await Promise.all([
+        Storage.getSeries(),
+        Storage.getPrompts(),
+        Storage.getScratchRun(),
+      ]);
       // Only series explicitly added to the run list live in this panel
       state.series = seriesList.filter(s => s.inRunList && (s.steps || []).length);
       state.prompts = new Map(prompts.map(p => [p.id, p]));
+      state.scratch = scratch;
     }
 
     function resolveContent(prompt) {
@@ -204,6 +259,15 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
     function renderList() {
       state.view = 'list';
+
+      // A filled scratch list always sits on top — it is one tap away from use
+      const scratchRow = state.scratch.length
+        ? `<div class="pv-row pv-scratch-row">
+             <b>${escapeHtml(T('scratch'))} · ${state.scratch.length}</b>
+             <button class="pv-mini" data-action="scratch-run-saved">${escapeHtml(T('start'))}</button>
+           </div>`
+        : '';
+
       const rows = state.series.length
         ? state.series.map(series => `
             <button class="pv-row${series.id === state.picked ? ' is-picked' : ''}"
@@ -213,7 +277,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
             </button>`).join('')
         : `<div class="pv-empty">${escapeHtml(T('empty'))}<span>${escapeHtml(T('emptyHint'))}</span></div>`;
 
-      body.innerHTML = rows;
+      body.innerHTML = scratchRow + rows;
 
       const picked = state.series.find(s => s.id === state.picked);
       let warn = '';
@@ -237,13 +301,73 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         ${canAutoSend ? '' : `<div class="pv-note">${escapeHtml(T('manualNote'))}</div>`}
         ${warn}
         <div class="pv-actions">
+          <button class="pv-btn" data-action="scratch-open">${escapeHtml(T('scratchNew'))}</button>
           <button class="pv-btn primary" data-action="start" ${state.picked ? '' : 'disabled'}>${escapeHtml(T('start'))}</button>
         </div>`;
     }
 
+    /** Build the temporary list right inside the panel (no popup needed). */
+    function renderScratch() {
+      state.view = 'scratch';
+
+      const rows = state.scratch.length
+        ? state.scratch.map((item, index) => {
+            const label = item.text || (state.prompts.get(item.promptId) || {}).title || '—';
+            return `<div class="pv-srow">
+              <span class="pv-srow-idx">${index + 1}</span>
+              <span class="pv-srow-title" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
+              <button class="pv-mini" data-action="scratch-up" data-index="${index}">↑</button>
+              <button class="pv-mini" data-action="scratch-down" data-index="${index}">↓</button>
+              <button class="pv-mini" data-action="scratch-remove" data-index="${index}">×</button>
+            </div>`;
+          }).join('')
+        : `<div class="pv-empty">${escapeHtml(T('scratchEmpty'))}</div>`;
+
+      const candidates = state.prompts.size
+        ? Array.from(state.prompts.values()).map(prompt => `
+            <button class="pv-cand" data-action="scratch-add" data-id="${escapeHtml(prompt.id)}"
+                    data-title="${escapeHtml(String(prompt.title).toLowerCase())}">
+              ${escapeHtml(prompt.title)}
+            </button>`).join('')
+        : `<div class="pv-empty">${escapeHtml(T('empty'))}</div>`;
+
+      body.innerHTML = `
+        <div class="pv-sub">${escapeHtml(T('scratchList'))} · ${state.scratch.length}</div>
+        <div class="pv-slist">${rows}</div>
+        <input class="pv-input" data-role="scratch-search"
+               placeholder="${escapeHtml(T('scratchSearch'))}" value="${escapeHtml(state.scratchQuery)}">
+        <div class="pv-sub">${escapeHtml(T('scratchAddHint'))}</div>
+        <div class="pv-cands">${candidates}</div>`;
+
+      foot.innerHTML = `
+        <div class="pv-actions">
+          <button class="pv-btn" data-action="scratch-back">${escapeHtml(T('scratchBack'))}</button>
+          <button class="pv-btn primary" data-action="scratch-start"
+                  ${state.scratch.length ? '' : 'disabled'}>${escapeHtml(T('start'))}</button>
+        </div>`;
+
+      // Filter in place: re-rendering would drop the caret on every keystroke
+      const input = body.querySelector('[data-role="scratch-search"]');
+      if (input) {
+        const apply = () => {
+          const q = input.value.trim().toLowerCase();
+          body.querySelectorAll('.pv-cand').forEach(row => {
+            const title = row.dataset.title || '';
+            row.style.display = (!q || title.includes(q)) ? '' : 'none';
+          });
+        };
+        input.addEventListener('input', () => {
+          state.scratchQuery = input.value;
+          apply();
+        });
+        apply();
+      }
+    }
+
     function renderRun() {
       state.view = 'run';
-      body.innerHTML = `<div class="pv-status">${escapeHtml(state.status)}</div>`;
+      body.innerHTML = `${state.runTitle ? `<div class="pv-run-title">${escapeHtml(state.runTitle)}</div>` : ''}
+        <div class="pv-status">${escapeHtml(state.status)}</div>`;
       foot.innerHTML = `
         <div class="pv-progress">${escapeHtml(state.progress)}</div>
         <div class="pv-actions">
@@ -256,6 +380,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
     function render() {
       if (state.view === 'run') renderRun();
+      else if (state.view === 'scratch') renderScratch();
       else renderList();
     }
 
@@ -276,6 +401,70 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       return prompts;
     }
 
+    /** Shared options for series and scratch runs. */
+    function runOptions() {
+      return {
+        autoSend: canAutoSend && state.autoSend,
+        waitForReply: state.waitReply,
+        settleMs: 1200,
+        // image generation can take minutes
+        stepTimeoutMs: 180000,
+      };
+    }
+
+    /** Fill {{variables}} from what this prompt remembered (missing → blank). */
+    function applyVars(content, values) {
+      return String(content || '').replace(VAR_RE, (match, name) => {
+        const key = String(name).trim();
+        return Object.prototype.hasOwnProperty.call(values || {}, key) ? values[key] : '';
+      });
+    }
+
+    function persistScratch() {
+      try {
+        Storage.saveScratchRun(state.scratch);
+      } catch (err) {
+        console.warn('[PromptVault] scratch save failed:', err);
+      }
+    }
+
+    /** Run the temporary list (prompts + raw text, no variables in raw text). */
+    async function runScratchItems(items) {
+      const entries = Array.isArray(items) ? items.slice() : [];
+      if (!entries.length) return;
+
+      const prompts = new Map((await Storage.getPrompts()).map(p => [p.id, p]));
+      const steps = [];
+      for (const entry of entries) {
+        if (entry && entry.promptId) {
+          const prompt = prompts.get(entry.promptId);
+          if (!prompt) continue;
+          const values = await Storage.getVariableValues(prompt.id);
+          steps.push({ title: prompt.title, content: applyVars(prompt.content, values) });
+        } else if (entry && entry.text) {
+          steps.push({ title: entry.text.slice(0, 24), content: entry.text });
+        }
+      }
+      if (!steps.length) return;
+
+      state.runKind = 'scratch';
+      state.runTitle = T('scratch');
+      state.canPause = true;
+      state.paused = false;
+      panel.classList.remove('hidden');
+      setRunStatus(T('startRun'), T('progress', 1, steps.length));
+
+      await window.PromptVaultSeriesRunner.run({
+        steps,
+        options: runOptions(),
+        onEvent: onRunEvent,
+      });
+
+      state.canPause = false;
+      state.runKind = 'series';
+      state.runTitle = '';
+    }
+
     async function startRun() {
       const series = state.series.find(s => s.id === state.picked);
       if (!series) return;
@@ -289,23 +478,20 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       const steps = prompts.map(prompt => ({ title: prompt.title, content: resolveContent(prompt) }));
       if (!steps.length) return;
 
+      state.runKind = 'series';
+      state.runTitle = series.name;
       state.canPause = true;
       state.paused = false;
       setRunStatus(T('startRun'), T('progress', 1, steps.length));
 
       const result = await window.PromptVaultSeriesRunner.run({
         steps,
-        options: {
-          autoSend: canAutoSend && state.autoSend,
-          waitForReply: state.waitReply,
-          settleMs: 1200,
-          // image generation can take minutes
-          stepTimeoutMs: 180000,
-        },
+        options: runOptions(),
         onEvent: onRunEvent,
       });
 
       state.canPause = false;
+      state.runTitle = '';
       if (!result.ok && result.reason === 'busy') {
         setRunStatus(T('errInsert'), '');
       }
@@ -336,7 +522,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           break;
         case 'done':
           state.canPause = false;
-          setRunStatus(T('done'), '');
+          // A scratch list is used once: clear it so the next run starts fresh
+          if (state.runKind === 'scratch') {
+            state.scratch = [];
+            Storage.clearScratchRun();
+            setRunStatus(T('scratchDone'), '');
+          } else {
+            setRunStatus(T('done'), '');
+          }
           break;
         case 'stopped':
           state.canPause = false;
@@ -377,6 +570,52 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
       if (action === 'start') {
         if (runner && !runner.isRunning()) startRun();
+        return;
+      }
+
+      // ---- scratch list ----
+      if (action === 'scratch-open') {
+        if (runner && runner.isRunning()) return;
+        state.scratchQuery = '';
+        panel.classList.remove('hidden');
+        loadData().then(() => renderScratch());
+        return;
+      }
+      if (action === 'scratch-back') {
+        loadData().then(() => renderList());
+        return;
+      }
+      if (action === 'scratch-add') {
+        state.scratch.push({ promptId: target.dataset.id });
+        persistScratch();
+        renderScratch();
+        return;
+      }
+      if (action === 'scratch-remove') {
+        state.scratch.splice(Number(target.dataset.index), 1);
+        persistScratch();
+        renderScratch();
+        return;
+      }
+      if (action === 'scratch-up' || action === 'scratch-down') {
+        const i = Number(target.dataset.index);
+        const j = action === 'scratch-up' ? i - 1 : i + 1;
+        if (i < 0 || j < 0 || j >= state.scratch.length) return;
+        const moved = state.scratch[i];
+        state.scratch[i] = state.scratch[j];
+        state.scratch[j] = moved;
+        persistScratch();
+        renderScratch();
+        return;
+      }
+      if (action === 'scratch-clear') {
+        state.scratch = [];
+        persistScratch();
+        renderScratch();
+        return;
+      }
+      if (action === 'scratch-start' || action === 'scratch-run-saved') {
+        if (runner && !runner.isRunning()) runScratchItems(state.scratch);
         return;
       }
       if (action === 'toggle-pause') {
@@ -545,6 +784,30 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       await loadData();
       render();
+    }
+
+    // The popup's "Run on page" button asks us to start the scratch list
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
+      chrome.runtime.onMessage.addListener((message, sender, respond) => {
+        if (!message || message.action !== 'runScratch') return;
+        (async () => {
+          if (!host) await mount();
+          const items = await Storage.getScratchRun();
+          if (!items.length) {
+            respond({ ok: false, reason: 'empty' });
+            return;
+          }
+          const runner = window.PromptVaultSeriesRunner;
+          if (runner && runner.isRunning()) {
+            respond({ ok: false, reason: 'busy' });
+            return;
+          }
+          state.scratch = items;
+          respond({ ok: true });
+          runScratchItems(items);
+        })();
+        return true;   // async response
+      });
     }
 
     // Keep the run list fresh while the panel is open: adding a series from the

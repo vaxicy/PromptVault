@@ -652,6 +652,43 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     return { ...target, steps, promptIds: flattenSteps(steps) };
   }
 
+  // ========== Scratch run (temporary, one-off list) ==========
+  //
+  // A throwaway queue of prompts and/or raw text, executed once through the
+  // in-page panel and then discarded. NOT a series: no name, no grouping.
+
+  function normalizeScratchItems(items) {
+    if (!Array.isArray(items)) return [];
+    const out = [];
+    items.forEach(item => {
+      if (!item || typeof item !== 'object') return;
+      if (typeof item.promptId === 'string' && item.promptId.trim()) {
+        out.push({ promptId: item.promptId.trim() });
+        return;
+      }
+      if (typeof item.text === 'string' && item.text.trim()) {
+        out.push({ text: item.text });
+      }
+    });
+    return out;
+  }
+
+  /** The temporary list, newest state. */
+  async function getScratchRun() {
+    const settings = await getSettings();
+    return normalizeScratchItems(settings && settings.scratchRun);
+  }
+
+  async function saveScratchRun(items) {
+    const clean = normalizeScratchItems(items);
+    await saveSettings({ scratchRun: clean });
+    return clean;
+  }
+
+  async function clearScratchRun() {
+    await saveSettings({ scratchRun: [] });
+  }
+
   /**
    * Show / hide a series in the in-page run panel. Deliberately does NOT touch
    * updatedAt: toggling this must not reshuffle the series list.
@@ -1311,6 +1348,9 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     saveSeries,
     deleteSeries,
     setSeriesRunList,
+    getScratchRun,
+    saveScratchRun,
+    clearScratchRun,
     setSeriesPrompts,
     setSeriesSteps,
     setPromptSeries,
