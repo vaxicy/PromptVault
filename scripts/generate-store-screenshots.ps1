@@ -585,10 +585,6 @@ function Screenshot-04($lang) {
   Draw-RoundRect $g (New-Pen "#d8d8d8" 1) ($px + 156) ($py + 96) 124 36 9
   Draw-Text $g $(if ($zh) { "停止" } else { "Stop" }) ($px + 196) ($py + 105) 14 "#111111" "Bold" 70 22
 
-  # the draggable ball in the corner
-  Fill-RoundRect $g (New-Brush "#111111") 646 470 46 46 23
-  Draw-Text $g "PV" 655 484 13 "#ffffff" "Bold" 40 20
-
   # ---------- right column: the loop ----------
   $x = 756
   $cards = if ($zh) {

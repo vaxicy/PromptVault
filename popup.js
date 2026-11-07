@@ -5051,6 +5051,8 @@
     if (autoClear) autoClear.checked = automation.clearScratchAfterRun !== false;
     const stepTimeout = document.getElementById('setting-step-timeout');
     if (stepTimeout) stepTimeout.value = String(automation.stepTimeoutMin || 3);
+    const injectMode = document.getElementById('setting-inject-mode');
+    if (injectMode) injectMode.value = automation.injectMode === 'chatgpt' ? 'chatgpt' : 'all';
 
     // Load drag-to-reorder (defaults to on)
     enableDragSort = settings.enableDragSort !== false;
@@ -5092,6 +5094,7 @@
       waitForReply: document.getElementById('setting-auto-wait')?.checked ?? true,
       clearScratchAfterRun: document.getElementById('setting-auto-clear')?.checked ?? true,
       stepTimeoutMin: Number(document.getElementById('setting-step-timeout')?.value) || 3,
+      injectMode: document.getElementById('setting-inject-mode')?.value === 'chatgpt' ? 'chatgpt' : 'all',
     };
 
     // Detect what changed

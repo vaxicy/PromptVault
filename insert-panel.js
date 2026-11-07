@@ -11,7 +11,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
   window.PromptVaultPanel = (() => {
     const VAR_RE = /\{\{\s*([^{}]+?)\s*\}\}/g;
     const CHATGPT_RE = /(^|\.)chatgpt\.com$|(^|\.)chat\.openai\.com$/;
-    const canAutoSend = CHATGPT_RE.test(location.hostname || '');
+    const isChatGptHost = CHATGPT_RE.test(location.hostname || '');
+const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
 
     const STR = {
       zh: {
@@ -131,6 +132,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         waitForReply: true,
         clearScratchAfterRun: true,
         stepTimeoutMin: 3,
+        injectMode: 'all',   // 'all' | 'chatgpt'
       },
       autoSend: canAutoSend,
       waitReply: true,
@@ -319,6 +321,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         waitForReply: a.waitForReply !== false,
         clearScratchAfterRun: a.clearScratchAfterRun !== false,
         stepTimeoutMin: Number(a.stepTimeoutMin) || 3,
+        injectMode: a.injectMode === 'chatgpt' ? 'chatgpt' : 'all',
       };
       state.autoSend = canAutoSend && state.automation.autoSend;
       state.waitReply = state.automation.waitForReply;
@@ -933,7 +936,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     async function mount() {
       if (host) return;
       await loadAutomation();
-      if (!state.automation.panel) return;   // disabled in Settings → no ball
+      if (!state.automation.panel) return;   // disabled in Settings
+      if (state.automation.injectMode === 'chatgpt' && !isChatGptHost) return;
       host = document.createElement('div');
       host.id = 'promptvault-panel-host';
       host.style.all = 'initial';
@@ -1058,8 +1062,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         loadAutomation().then(automation => {
           const runner = window.PromptVaultSeriesRunner;
 
-          // Master switch turned off: stop the run and remove the panel
-          if (!automation.panel) {
+          // Master switch off, or narrowed to one site: drop the panel here
+          const shouldHide = !automation.panel
+            || (automation.injectMode === 'chatgpt' && !isChatGptHost);
+          if (shouldHide) {
             if (runner && runner.isRunning()) runner.stop();
             if (host) {
               host.remove();
@@ -1085,7 +1091,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       // e.code is layout independent: Alt+Shift+S yields "ß" on some layouts
       if (e.code !== 'KeyS' && String(e.key).toLowerCase() !== 's') return;
       e.preventDefault();
-      if (state.automation && state.automation.panel === false) return;
+      if (state.automation && (state.automation.panel === false
+          || (state.automation.injectMode === 'chatgpt' && !isChatGptHost))) return;
       if (!host) mount();
       else onAction('open');
     });
