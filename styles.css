@@ -3634,17 +3634,32 @@ select.pv-select-native {
   gap: 6px;
 }
 
-/* Both header actions are text buttons of the exact same height */
+/* Both header actions are text buttons with an identical box model — the
+   outlined one used to be 1px smaller inside because of its border, which made
+   the two labels sit on slightly different heights. */
 .tab-action-btn {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   height: 32px;
   padding: 0 14px;
+  border: 1px solid transparent;
   border-radius: 8px;
   font-size: 12px;
+  font-weight: 500;
   line-height: 1;
   white-space: nowrap;
+  /* CJK glyphs sit a hair low in the em box; this puts the ink on the centre */
+  padding-top: 1px;
+}
+
+.primary-btn.tab-action-btn {
+  border-color: transparent;
+}
+
+.secondary-btn.tab-action-btn {
+  border-color: var(--border-color);
 }
 
 .scratch-hint {

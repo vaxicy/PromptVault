@@ -530,45 +530,95 @@ function Screenshot-04($lang) {
   $key = if ($lang -like "zh*") { "zh" } else { "en" }
   $script:T = $Translations[$key]
   $zh = ($key -eq "zh")
-  $c = New-Canvas (Join-Path (Join-Path $shotsRoot $lang) "04-copy-insert-autosend.png")
+  $c = New-Canvas (Join-Path (Join-Path $shotsRoot $lang) "04-auto-run-panel.png")
   $g = $c.Graphics
+
   if ($zh) {
-    Draw-Text $g "复制、插入，还能自动发送" 72 62 42 "#111111" "Bold" 700 56
-    Draw-Text $g "从保存到发送，一步到位" 76 116 28 "#444444" "Regular" 700 42
-    Draw-Text $g "点击复制，或插入网页输入框；在 ChatGPT 上可自动点击发送。" 76 162 20 "#666666" "Regular" 700 30
-    Draw-Text $g "默认关闭，可在设置中开启。" 76 190 17 "#777777" "Regular" 700 28
+    Draw-Text $g "页面里点开面板，系列自动跑完" 72 62 42 "#111111" "Bold" 980 56
+    Draw-Text $g "插入 → 发送 → 等回复 → 下一条，不用来回切窗口" 76 116 28 "#444444" "Regular" 1000 42
+    Draw-Text $g "任意网页右下角有一个圆球，点开选一个系列，按「开始执行」即可。" 76 162 20 "#666666" "Regular" 1040 30
   } else {
-    Draw-Text $g "Copy, insert, and auto-send" 72 62 42 "#111111" "Bold" 700 56
-    Draw-Text $g "From saved prompt to sent message" 76 116 28 "#444444" "Regular" 700 42
-    Draw-Text $g "Click to copy, insert into the input, or auto-click Send on ChatGPT." 76 162 20 "#666666" "Regular" 740 30
-    Draw-Text $g "Off by default - enable it in settings." 76 190 17 "#777777" "Regular" 700 28
+    Draw-Text $g "Open the panel, let the series run" 72 62 42 "#111111" "Bold" 980 56
+    Draw-Text $g "Insert, send, wait for the reply, then the next one" 76 116 28 "#444444" "Regular" 1040 42
+    Draw-Text $g "A small ball sits in the corner of every page - pick a series and press start." 76 162 19 "#666666" "Regular" 1080 30
   }
-  Draw-BrowserMock $g 60 216 660 500 $false
-  Fill-RoundRect $g (New-Brush "#ffffff") 110 318 560 92 16
-  Draw-RoundRect $g (New-Pen "#dedede" 1) 110 318 560 92 16
+
+  # ---------- the page (left) ----------
+  Draw-BrowserMock $g 60 210 660 512 $false
+
+  # user bubble (right aligned)
+  Fill-RoundRect $g (New-Brush "#f2f2f2") 322 288 342 56 14
+  if ($zh) { Draw-Text $g "帮我做一张 2025 穿搭拼图" 342 302 19 "#111111" "Regular" 300 30 }
+  else { Draw-Text $g "Make a 2025 outfit collage" 342 302 19 "#111111" "Regular" 300 30 }
+
+  # assistant bubble
+  Fill-RoundRect $g (New-Brush "#ffffff") 96 366 470 112 14
+  Draw-RoundRect $g (New-Pen "#e2e2e2" 1) 96 366 470 112 14
   if ($zh) {
-    Draw-Text $g "请根据这个产品截图生成标题和描述" 140 334 22 "#111111" "Regular" 480 34
-    Draw-Text $g "已从 PromptVault 一键插入，可直接发送" 140 366 18 "#666666" "Regular" 480 28
-    Draw-Text $g "插入到 ChatGPT 后自动点击发送（默认关闭，设置中可开启）" 110 446 15 "#666666" "Regular" 560 24
+    Draw-Text $g "好的，正在生成 4 种风格的拼图…" 120 384 18 "#333333" "Regular" 420 28
+    Draw-Text $g "生成结束后会自动进入下一步。" 120 414 15 "#777777" "Regular" 420 24
   } else {
-    Draw-Text $g "Write a title and description from this photo" 140 334 22 "#111111" "Regular" 480 34
-    Draw-Text $g "Inserted from PromptVault in one click" 140 366 18 "#666666" "Regular" 480 28
-    Draw-Text $g "On ChatGPT the send button is clicked for you - opt-in." 110 446 15 "#666666" "Regular" 560 24
+    Draw-Text $g "Sure - generating four collage styles…" 120 384 18 "#333333" "Regular" 420 28
+    Draw-Text $g "The next step is sent when this finishes." 120 414 15 "#777777" "Regular" 420 24
   }
-  # action chips: copy / insert into the page / auto-send
-  Fill-RoundRect $g (New-Brush "#ffffff") 110 505 160 56 12
-  Draw-RoundRect $g (New-Pen "#dedede" 1) 110 505 160 56 12
-  Draw-Icon $g "copy" 134 521 24 "#111111"
-  if ($zh) { Draw-Text $g "复制" 168 519 20 "#111111" "Bold" 90 30 } else { Draw-Text $g "Copy" 168 519 20 "#111111" "Bold" 90 30 }
-  Fill-RoundRect $g (New-Brush "#ffffff") 286 505 160 56 12
-  Draw-RoundRect $g (New-Pen "#dedede" 1) 286 505 160 56 12
-  Draw-Icon $g "insert" 310 521 24 "#111111"
-  if ($zh) { Draw-Text $g "插入" 344 519 20 "#111111" "Bold" 90 30 } else { Draw-Text $g "Insert" 344 519 20 "#111111" "Bold" 90 30 }
-  Fill-RoundRect $g (New-Brush "#111111") 462 505 180 56 12
-  Draw-Icon $g "send" 486 521 24 "#ffffff"
-  if ($zh) { Draw-Text $g "发送" 520 519 20 "#ffffff" "Bold" 110 30 } else { Draw-Text $g "Send" 520 519 20 "#ffffff" "Bold" 110 30 }
-  # the extension popup you copy/insert from
-  Draw-Popup $g 760 100 $false
+
+  # image placeholders
+  Fill-RoundRect $g (New-Brush "#f6f6f6") 96 496 112 76 10
+  Draw-RoundRect $g (New-Pen "#e6e6e6" 1) 96 496 112 76 10
+  Fill-RoundRect $g (New-Brush "#f6f6f6") 222 496 112 76 10
+  Draw-RoundRect $g (New-Pen "#e6e6e6" 1) 222 496 112 76 10
+
+  # ---------- floating panel (bottom right of the page) ----------
+  $px = 384
+  $py = 540
+  Fill-RoundRect $g (New-Brush "#ffffff") $px $py 316 152 16
+  Draw-RoundRect $g (New-Pen "#d8d8d8" 1) $px $py 316 152 16
+  Draw-Text $g $(if ($zh) { "homedecor 出图" } else { "homedecor set" }) ($px + 20) ($py + 16) 17 "#111111" "Bold" 220 26
+  Draw-Text $g $(if ($zh) { "3 步" } else { "3 steps" }) ($px + 244) ($py + 19) 13 "#888888" "Regular" 60 22
+  Draw-Text $g $(if ($zh) { "步骤 2/3 · 等待回复完成" } else { "Step 2 of 3 - waiting" }) ($px + 20) ($py + 46) 14 "#4a90e2" "Regular" 280 22
+  Fill-RoundRect $g (New-Brush "#ececec") ($px + 20) ($py + 74) 276 6 3
+  Fill-RoundRect $g (New-Brush "#4a90e2") ($px + 20) ($py + 74) 150 6 3
+  Fill-RoundRect $g (New-Brush "#ffffff") ($px + 20) ($py + 96) 124 36 9
+  Draw-RoundRect $g (New-Pen "#d8d8d8" 1) ($px + 20) ($py + 96) 124 36 9
+  Draw-Text $g $(if ($zh) { "暂停" } else { "Pause" }) ($px + 60) ($py + 105) 14 "#111111" "Bold" 70 22
+  Fill-RoundRect $g (New-Brush "#ffffff") ($px + 156) ($py + 96) 124 36 9
+  Draw-RoundRect $g (New-Pen "#d8d8d8" 1) ($px + 156) ($py + 96) 124 36 9
+  Draw-Text $g $(if ($zh) { "停止" } else { "Stop" }) ($px + 196) ($py + 105) 14 "#111111" "Bold" 70 22
+
+  # the draggable ball in the corner
+  Fill-RoundRect $g (New-Brush "#111111") 646 470 46 46 23
+  Draw-Text $g "PV" 655 484 13 "#ffffff" "Bold" 40 20
+
+  # ---------- right column: the loop ----------
+  $x = 756
+  $cards = if ($zh) {
+    @(
+      @("insert", "插入这一条", "变量按这条提示词记好的值填好，直接写进输入框。"),
+      @("send", "自动点发送", "ChatGPT 默认开启；别处手动发送也照走。"),
+      @("doc", "回复完成就发下一条", "盯输入框按钮：从「停止」变回原样即结束。")
+    )
+  } else {
+    @(
+      @("insert", "Insert the step", "Values come from what this prompt remembers."),
+      @("send", "Press send for you", "ChatGPT sends for you; elsewhere you press send."),
+      @("doc", "Next one when it finishes", "Watches the composer button; when it ends, next.")
+    )
+  }
+  $y = 222
+  foreach ($card in $cards) {
+    Fill-RoundRect $g (New-Brush "#ffffff") $x $y 464 110 16
+    Draw-RoundRect $g (New-Pen "#dedede" 1) $x $y 464 110 16
+    Draw-Icon $g $card[0] ($x + 26) ($y + 26) 24 "#111111"
+    Draw-Text $g $card[1] ($x + 66) ($y + 20) 20 "#111111" "Bold" 370 28
+    Draw-Text $g $card[2] ($x + 66) ($y + 54) 14 "#666666" "Regular" 384 22
+    $y += 126
+  }
+  if ($zh) {
+    Draw-Text $g "每步最多等 3 分钟，可随时暂停或停止；关掉面板也不会中断。" $x 606 15 "#777777" "Regular" 470 24
+  } else {
+    Draw-Text $g "Up to 3 minutes per step — pause or stop anytime." $x 606 15 "#777777" "Regular" 470 24
+  }
+
   Save-Canvas $c
 }
 
