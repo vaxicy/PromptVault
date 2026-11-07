@@ -431,7 +431,7 @@
     </div>
   </div>
 
-  <!-- Scratch run modal (temporary list, nothing is saved as a series) -->
+  <!-- Scratch run modal: hand-write the lines, or pick prompts from the library -->
   <div id="scratch-modal" class="modal hidden">
     <div class="modal-content large">
       <div class="modal-header">
@@ -439,26 +439,34 @@
         <button class="modal-close">&times;</button>
       </div>
       <div class="modal-body">
-        <p class="scratch-hint" data-i18n="scratch_hint">按顺序插入并发送，不会保存成系列</p>
-        <div class="series-available-toolbar">
-          <input type="text" id="scratch-search" class="series-search-input"
-                 placeholder="搜索提示词…" autocomplete="off">
-          <button type="button" id="btn-scratch-text" class="series-create-btn" data-i18n="scratch_add_text">＋ 临时文本</button>
-        </div>
-        <div id="scratch-text-row" class="scratch-text-row hidden">
-          <textarea id="scratch-text-input" rows="2" placeholder="输入要直接发送的内容（不解析变量）"></textarea>
-          <button type="button" id="btn-scratch-text-add" class="primary-btn small" data-i18n="scratch_add">添加</button>
-        </div>
-        <div id="scratch-available" class="series-available compact"></div>
-        <div class="scratch-list-head">
-          <span data-i18n="scratch_list_title">执行清单</span>
-          <button type="button" id="btn-scratch-clear" class="scratch-clear" data-i18n="scratch_clear">清空</button>
-        </div>
+        <p class="scratch-hint" data-i18n="scratch_hint">按顺序插入并发送，不会保存成系列，跑完自动清空</p>
         <div id="scratch-list" class="scratch-list"></div>
+        <div class="scratch-add-row">
+          <button type="button" id="btn-scratch-add" class="scratch-add-btn" data-i18n="scratch_add_row">＋ 添加一条</button>
+          <button type="button" id="btn-scratch-pick" class="scratch-add-btn" data-i18n="scratch_pick">从库里挑</button>
+        </div>
       </div>
       <div class="modal-footer">
         <button id="btn-scratch-cancel" class="secondary-btn modal-cancel" data-i18n="btn_cancel">取消</button>
         <button id="btn-scratch-run" class="primary-btn" data-i18n="scratch_run">在页面执行</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Picker: search the library and append to the scratch list -->
+  <div id="scratch-picker-modal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 data-i18n="scratch_picker_title">从提示词库添加</h2>
+        <button id="btn-scratch-picker-close" class="scratch-picker-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="text" id="scratch-picker-search" class="series-search-input scratch-picker-search"
+               placeholder="搜索提示词…" autocomplete="off">
+        <div id="scratch-picker-list" class="series-available scratch-picker-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-scratch-picker-done" class="primary-btn" data-i18n="scratch_picker_done">完成</button>
       </div>
     </div>
   </div>
@@ -783,6 +791,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="i18n.js"></script>
+  <script src="scroll-bars.js"></script>
   <script src="pinyin-map.js"></script>
   <script src="storage.js"></script>
   <script src="popup.js"></script>

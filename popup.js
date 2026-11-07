@@ -458,49 +458,56 @@
       openPromptModal(null, { fromSeries: true });
     });
 
-    // Scratch run (temporary list)
+    // Scratch run: hand-written lines + a separate library picker
     document.getElementById('btn-scratch')?.addEventListener('click', openScratchModal);
-    document.getElementById('scratch-search')?.addEventListener('input', (e) => {
-      scratchQuery = e.target.value;
-      renderScratch();
-    });
-    document.getElementById('scratch-available')?.addEventListener('click', async (e) => {
-      const btn = e.target.closest('[data-scratch-add]');
-      if (!btn) return;
-      scratchItems.push({ promptId: btn.dataset.scratchAdd });   // duplicates allowed
-      await commitScratch();
-      renderScratch();
-    });
-    document.getElementById('scratch-list')?.addEventListener('click', async (e) => {
-      const btn = e.target.closest('[data-remove-index]');
-      if (!btn) return;
-      scratchItems.splice(Number(btn.dataset.removeIndex), 1);
-      await commitScratch();
-      renderScratch();
-    });
-    document.getElementById('btn-scratch-clear')?.addEventListener('click', async () => {
-      scratchItems = [];
-      await commitScratch();
-      renderScratch();
-    });
-    document.getElementById('btn-scratch-text')?.addEventListener('click', () => {
-      const row = document.getElementById('scratch-text-row');
-      if (!row) return;
-      row.classList.toggle('hidden');
-      if (!row.classList.contains('hidden')) document.getElementById('scratch-text-input')?.focus();
-    });
-    document.getElementById('btn-scratch-text-add')?.addEventListener('click', async () => {
-      const input = document.getElementById('scratch-text-input');
-      const text = input ? input.value.trim() : '';
-      if (!text) return;
-      scratchItems.push({ text });
-      if (input) input.value = '';
-      document.getElementById('scratch-text-row')?.classList.add('hidden');
-      await commitScratch();
-      renderScratch();
-    });
+    document.getElementById('btn-scratch-add')?.addEventListener('click', () => addScratchLine(true));
+    document.getElementById('btn-scratch-pick')?.addEventListener('click', openScratchPicker);
     document.getElementById('btn-scratch-run')?.addEventListener('click', runScratchOnPage);
-    initScratchDrag();
+
+    document.getElementById('scratch-list')?.addEventListener('input', (e) => {
+      const input = e.target.closest('.scratch-row-input');
+      if (!input) return;
+      const index = Number(input.dataset.textIndex);
+      if (!scratchItems[index]) return;
+      scratchItems[index].text = input.value;
+      autoGrowScratchTextarea(input);
+      const runBtn = document.getElementById('btn-scratch-run');
+      if (runBtn) runBtn.disabled = !scratchUsableItems().length;
+      commitScratchSoon();
+    });
+
+    document.getElementById('scratch-list')?.addEventListener('click', async (e) => {
+      const removeBtn = e.target.closest('[data-remove-index]');
+      if (removeBtn) {
+        scratchItems.splice(Number(removeBtn.dataset.removeIndex), 1);
+        renderScratch();
+        await commitScratch();
+        return;
+      }
+      const moveBtn = e.target.closest('[data-move-index]');
+      if (moveBtn) {
+        moveScratchItem(Number(moveBtn.dataset.moveIndex), Number(moveBtn.dataset.dir));
+      }
+    });
+
+    document.getElementById('scratch-picker-search')?.addEventListener('input', renderScratchPicker);
+
+    // The picker is a layer on top of the scratch dialog: closing it must not
+    // close the dialog underneath (the generic .modal-close would).
+    const closePicker = () => {
+      document.getElementById('scratch-picker-modal')?.classList.add('hidden');
+      renderScratch();
+    };
+    document.getElementById('btn-scratch-picker-done')?.addEventListener('click', closePicker);
+    document.getElementById('btn-scratch-picker-close')?.addEventListener('click', closePicker);
+    document.getElementById('scratch-picker-list')?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-pick-id]');
+      if (!btn || btn.disabled) return;
+      scratchItems.push({ promptId: btn.dataset.pickId });
+      await commitScratch();
+      renderScratchPicker();
+      renderScratch();
+    });
     document.getElementById('btn-series-save')?.addEventListener('click', saveSeriesFromModal);
     document.getElementById('series-name')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -3592,10 +3599,10 @@
   let pendingSeriesCreate = false; // prompt editor opened from the series editor
 
   // Scratch run: a throwaway, unnamed list of prompts / raw text. Not a series.
-  let scratchItems = [];      // [{ promptId } | { text }]
-  let scratchQuery = '';
-  let scratchPrompts = [];
+  let scratchItems = [];         // [{ promptId } | { text }]
+  let scratchPrompts = [];       // library prompts, to render picked items
   let scratchFolders = [];
+  let scratchPickerPrompts = []; // library prompts inside the picker dialog
   let seriesPromptCache = [];
   let seriesDrag = null;      // { seriesId, promptId, target, after }
   let seriesEditDrag = null;  // { id, target, after } — reordering inside the modal
@@ -3924,6 +3931,10 @@
   }
 
   // ========== Scratch run (temporary, nothing is saved) ==========
+  //
+  // Two ways to fill the list: type a line by hand, or pick existing prompts
+  // from a separate picker dialog. The picker owns the search box, so nothing
+  // competes with the line editor for the same input.
 
   async function openScratchModal() {
     const [prompts, folders, items] = await Promise.all([
@@ -3934,78 +3945,162 @@
     scratchPrompts = prompts;
     scratchFolders = folders;
     scratchItems = items;
-    scratchQuery = '';
-
-    const search = document.getElementById('scratch-search');
-    if (search) {
-      search.value = '';
-      search.placeholder = i18n.t('scratch_search_placeholder');
-    }
-    const textRow = document.getElementById('scratch-text-row');
-    if (textRow) textRow.classList.add('hidden');
-    const textInput = document.getElementById('scratch-text-input');
-    if (textInput) {
-      textInput.value = '';
-      textInput.placeholder = i18n.t('scratch_text_placeholder');
-    }
 
     renderScratch();
     openModal('scratch-modal');
+    setTimeout(() => {
+      const first = document.querySelector('#scratch-list .scratch-row-input');
+      if (first) first.focus();
+    }, 0);
   }
 
-  function scratchLabel(item) {
-    if (item.promptId) {
-      const prompt = scratchPrompts.find(p => p.id === item.promptId);
-      return prompt ? prompt.title : i18n.t('scratch_missing_prompt');
-    }
-    return item.text || '';
+  /** Items that can actually be sent (a text line or a live prompt). */
+  function scratchUsableItems() {
+    return scratchItems
+      .map(item => {
+        if (typeof item.text === 'string') {
+          const text = item.text.trim();
+          return text ? { text } : null;
+        }
+        const prompt = scratchPrompts.find(p => p.id === item.promptId);
+        return prompt ? { promptId: prompt.id } : null;
+      })
+      .filter(Boolean);
+  }
+
+  function scratchRowActions(index) {
+    return `<span class="scratch-row-actions">
+      <button type="button" class="scratch-mini" data-move-index="${index}" data-dir="-1"
+              title="${escapeAttr(i18n.t('scratch_move_up'))}">↑</button>
+      <button type="button" class="scratch-mini" data-move-index="${index}" data-dir="1"
+              title="${escapeAttr(i18n.t('scratch_move_down'))}">↓</button>
+      <button type="button" class="scratch-item-remove" data-remove-index="${index}">&times;</button>
+    </span>`;
+  }
+
+  function autoGrowScratchTextarea(el) {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(160, Math.max(38, el.scrollHeight)) + 'px';
   }
 
   function renderScratch() {
     const list = document.getElementById('scratch-list');
-    const available = document.getElementById('scratch-available');
-    if (!list || !available) return;
+    if (!list) return;
 
     list.innerHTML = scratchItems.length
-      ? scratchItems.map((item, index) => `
-          <div class="scratch-item" draggable="true" data-index="${index}">
-            <span class="scratch-item-index">${index + 1}</span>
-            <span class="scratch-item-title${item.text ? ' is-text' : ''}">${escapeHtml(scratchLabel(item))}</span>
-            ${item.text ? `<span class="scratch-item-tag">${escapeHtml(i18n.t('scratch_text_tag'))}</span>` : ''}
-            <button type="button" class="scratch-item-remove" data-remove-index="${index}">&times;</button>
-          </div>`).join('')
-      : `<p class="series-edit-empty">${escapeHtml(i18n.t('scratch_empty'))}</p>`;
+      ? scratchItems.map((item, index) => {
+          if (typeof item.text === 'string') {
+            return `<div class="scratch-row">
+              <span class="scratch-row-index">${index + 1}</span>
+              <textarea class="scratch-row-input" rows="2" data-text-index="${index}"
+                        placeholder="${escapeAttr(i18n.t('scratch_row_placeholder'))}">${escapeHtml(item.text)}</textarea>
+              ${scratchRowActions(index)}
+            </div>`;
+          }
+          const prompt = scratchPrompts.find(p => p.id === item.promptId);
+          return `<div class="scratch-row is-lib">
+            <span class="scratch-row-index">${index + 1}</span>
+            <span class="scratch-row-lib">
+              <span class="scratch-row-title">${escapeHtml(prompt ? prompt.title : i18n.t('scratch_missing_prompt'))}</span>
+              <span class="scratch-item-tag">${escapeHtml(i18n.t('scratch_lib_tag'))}</span>
+            </span>
+            ${scratchRowActions(index)}
+          </div>`;
+        }).join('')
+      : `<p class="series-edit-empty">${escapeHtml(i18n.t('scratch_empty_new'))}</p>`;
 
-    const query = scratchQuery.trim();
-    const filtered = query
-      ? Storage.filterAndRankPrompts(scratchPrompts, query, { folders: scratchFolders })
-      : scratchPrompts;
-    const inList = scratchItems.filter(item => item.promptId).length;
-
-    available.innerHTML =
-      `<div class="series-available-meta">${escapeHtml(i18n.t('scratch_meta', String(filtered.length), String(inList)))}</div>` +
-      (filtered.length
-        ? filtered.map(p => `<button type="button" class="series-available-item" data-scratch-add="${escapeAttr(p.id)}">
-              <span class="series-available-title">${escapeHtml(p.title)}</span>
-              <span class="series-available-action">+ ${escapeHtml(i18n.t('scratch_add_item'))}</span>
-            </button>`).join('')
-        : `<p class="series-edit-empty">${escapeHtml(i18n.t('series_no_match'))}</p>`);
+    list.querySelectorAll('.scratch-row-input').forEach(autoGrowScratchTextarea);
 
     const runBtn = document.getElementById('btn-scratch-run');
-    if (runBtn) runBtn.disabled = !scratchItems.length;
+    if (runBtn) runBtn.disabled = !scratchUsableItems().length;
+
+    if (window.PromptVaultScrollbars) window.PromptVaultScrollbars.attach(list).refresh();
+  }
+
+  let scratchSaveTimer = null;
+  function commitScratchSoon() {
+    if (scratchSaveTimer) clearTimeout(scratchSaveTimer);
+    scratchSaveTimer = setTimeout(() => {
+      scratchSaveTimer = null;
+      Storage.saveScratchRun(scratchItems);
+    }, 350);
   }
 
   async function commitScratch() {
+    if (scratchSaveTimer) {
+      clearTimeout(scratchSaveTimer);
+      scratchSaveTimer = null;
+    }
     await Storage.saveScratchRun(scratchItems);
+  }
+
+  function addScratchLine(focus) {
+    scratchItems.push({ text: '' });
+    renderScratch();
+    if (!focus) return;
+    const inputs = document.querySelectorAll('#scratch-list .scratch-row-input');
+    const last = inputs[inputs.length - 1];
+    if (last) {
+      last.focus();
+      last.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function moveScratchItem(index, dir) {
+    const to = index + dir;
+    if (index < 0 || to < 0 || to >= scratchItems.length) return;
+    const moved = scratchItems[index];
+    scratchItems[index] = scratchItems[to];
+    scratchItems[to] = moved;
+    renderScratch();
+    commitScratchSoon();
+  }
+
+  // ---- picker dialog (library search lives here, not next to the editor) ----
+  async function openScratchPicker() {
+    scratchPickerPrompts = await Storage.getPrompts();
+    const search = document.getElementById('scratch-picker-search');
+    if (search) {
+      search.value = '';
+      search.placeholder = i18n.t('scratch_search_placeholder');
+    }
+    renderScratchPicker();
+    openModal('scratch-picker-modal');
+  }
+
+  function renderScratchPicker() {
+    const list = document.getElementById('scratch-picker-list');
+    if (!list) return;
+
+    const query = (document.getElementById('scratch-picker-search')?.value || '').trim();
+    const filtered = query
+      ? Storage.filterAndRankPrompts(scratchPickerPrompts, query, { folders: scratchFolders })
+      : scratchPickerPrompts;
+    const picked = new Set(scratchItems.filter(item => item.promptId).map(item => item.promptId));
+
+    list.innerHTML = filtered.length
+      ? filtered.map(prompt => `
+          <button type="button" class="series-available-item${picked.has(prompt.id) ? ' is-picked' : ''}"
+                  data-pick-id="${escapeAttr(prompt.id)}" ${picked.has(prompt.id) ? 'disabled' : ''}>
+            <span class="series-available-title">${escapeHtml(prompt.title)}</span>
+            <span class="series-available-action">${picked.has(prompt.id)
+              ? escapeHtml(i18n.t('scratch_picked'))
+              : '+ ' + escapeHtml(i18n.t('scratch_add_item'))}</span>
+          </button>`).join('')
+      : `<p class="series-edit-empty">${escapeHtml(i18n.t('series_no_match'))}</p>`;
+
+    if (window.PromptVaultScrollbars) window.PromptVaultScrollbars.attach(list).refresh();
   }
 
   /** Hand the list to the in-page panel, which runs it right away. */
   async function runScratchOnPage() {
-    if (!scratchItems.length) {
+    const items = scratchUsableItems();
+    if (!items.length) {
       showToast(i18n.t('scratch_nothing'), 'error');
       return;
     }
-    await commitScratch();
+    await Storage.saveScratchRun(items);
 
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     const tab = tabs && tabs[0];
@@ -4020,69 +4115,6 @@
     } catch (err) {
       showToast(i18n.t('scratch_unreachable'), 'error');
     }
-  }
-
-  /** Linear drag reorder for the temporary list (no step merging here). */
-  function initScratchDrag() {
-    const list = document.getElementById('scratch-list');
-    if (!list || list.dataset.pvBound === '1') return;
-    list.dataset.pvBound = '1';
-
-    let from = -1;
-    list.addEventListener('dragstart', (e) => {
-      const row = e.target.closest('.scratch-item');
-      if (!row) return;
-      from = Number(row.dataset.index);
-      row.classList.add('is-dragging');
-      if (e.dataTransfer) {
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', String(from));
-      }
-    });
-    list.addEventListener('dragover', (e) => {
-      if (from < 0) return;
-      const row = e.target.closest('.scratch-item');
-      if (!row) return;
-      e.preventDefault();
-      list.querySelectorAll('.is-drop-before, .is-drop-after')
-        .forEach(el => el.classList.remove('is-drop-before', 'is-drop-after'));
-      const rect = row.getBoundingClientRect();
-      row.classList.add((e.clientY - rect.top) > rect.height / 2 ? 'is-drop-after' : 'is-drop-before');
-    });
-    list.addEventListener('drop', async (e) => {
-      if (from < 0) return;
-      const row = e.target.closest('.scratch-item');
-      if (!row) return;
-      e.preventDefault();
-
-      const target = Number(row.dataset.index);
-      const rect = row.getBoundingClientRect();
-      const after = (e.clientY - rect.top) > rect.height / 2;
-      const moved = scratchItems[from];
-      const anchor = scratchItems[target];
-      from = -1;
-      if (!moved || !anchor || moved === anchor) {
-        renderScratch();
-        return;
-      }
-
-      const rest = scratchItems.filter(item => item !== moved);
-      const at = rest.indexOf(anchor);
-      rest.splice(after ? at + 1 : at, 0, moved);
-      scratchItems = rest;
-      await commitScratch();
-      renderScratch();
-    });
-
-    const clearMarks = () => {
-      from = -1;
-      list.querySelectorAll('.scratch-item').forEach(el =>
-        el.classList.remove('is-dragging', 'is-drop-before', 'is-drop-after'));
-    };
-    list.addEventListener('dragend', clearMarks);
-    list.addEventListener('dragleave', (e) => {
-      if (!list.contains(e.relatedTarget)) clearMarks();
-    });
   }
 
   // ---- batch mode: drop the selected prompts into a series ----

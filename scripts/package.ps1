@@ -1,4 +1,4 @@
-# PromptVault Chrome Extension Packager
+﻿# PromptVault Chrome Extension Packager
 #
 # Usage:
 #   .\scripts\package.ps1                 # uses version from manifest.json
@@ -65,6 +65,7 @@ $Include = @(
     'pinyin-map.js',
     'content.js',
     'universal-insert.js',
+    'scroll-bars.js',
     'series-runner.js',
     'insert-panel.js',
     'welcome.html',
