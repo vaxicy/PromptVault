@@ -3083,6 +3083,8 @@ select.pv-select-native {
 }
 
 .series-name {
+  flex: 1;
+  min-width: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
@@ -3332,6 +3334,84 @@ select.pv-select-native {
 
 .series-step-remove:hover {
   color: var(--danger);
+}
+
+/* Search + create row above the "add prompts" list */
+.series-available-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.series-search-input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.series-search-input:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+
+.series-create-btn {
+  flex-shrink: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.series-create-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-primary);
+}
+
+.series-available-meta {
+  margin-bottom: 6px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+/* "Run list" toggle on the series card: only marked ones show in the page panel */
+.series-run-toggle {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px dashed var(--border-color);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: var(--transition);
+}
+
+.series-run-toggle:hover {
+  color: var(--text-primary);
+  border-color: var(--text-secondary);
+}
+
+.series-run-toggle.is-on {
+  border-style: solid;
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+  background: rgba(74, 144, 226, 0.12);
 }
 
 .series-available-item {

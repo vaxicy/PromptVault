@@ -438,10 +438,24 @@
     document.getElementById('series-available')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-add-id]');
       if (!btn) return;
-      // A drag also fires a click on the detached row afterwards — never add twice
-      if (seriesDraftFlat().includes(btn.dataset.addId)) return;
-      seriesDraftSteps.push([btn.dataset.addId]);   // its own new step
-      renderSeriesEditor();
+      addSeriesDraftPrompt(btn.dataset.addId);
+    });
+
+    // Search inside the "add prompts" list. The input lives outside the list,
+    // so re-rendering keeps the caret where the user left it.
+    document.getElementById('series-prompt-search')?.addEventListener('input', (e) => {
+      seriesSearchQuery = e.target.value;
+      renderSeriesAvailable();
+    });
+    document.getElementById('series-prompt-search')?.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      if (!seriesSearchQuery.trim()) return;
+      const first = document.querySelector('#series-available [data-add-id]');
+      if (first) addSeriesDraftPrompt(first.dataset.addId);
+    });
+    document.getElementById('btn-series-create-prompt')?.addEventListener('click', () => {
+      openPromptModal(null, { fromSeries: true });
     });
     document.getElementById('btn-series-save')?.addEventListener('click', saveSeriesFromModal);
     document.getElementById('series-name')?.addEventListener('keydown', (e) => {
@@ -3007,7 +3021,11 @@
   /**
    * Open prompt modal (new or edit)
    */
-  async function openPromptModal(promptId = null) {
+  async function openPromptModal(promptId = null, options = {}) {
+    // Opened from the series editor: the new prompt is appended to the draft
+    // and the series modal comes back afterwards.
+    const fromSeries = Boolean(options && options.fromSeries) && !promptId;
+    pendingSeriesCreate = fromSeries;
     editingPromptId = promptId;
     const title = document.getElementById('prompt-modal-title');
 
@@ -3035,7 +3053,14 @@
       title.textContent = i18n.t('modal_new_prompt');
       document.getElementById('prompt-title').value = '';
       document.getElementById('prompt-content').value = '';
-      document.getElementById('prompt-folder').value = 'default';
+      // Created from the series editor: inherit the first step's folder
+      let presetFolder = 'default';
+      if (fromSeries) {
+        const firstId = seriesDraftSteps[0] && seriesDraftSteps[0][0];
+        const first = seriesPromptCache.find(p => p.id === firstId);
+        if (first && first.folder) presetFolder = first.folder;
+      }
+      document.getElementById('prompt-folder').value = presetFolder;
       updatePromptContentCount();
       updateEditorVariableHint();
       // Clear tags
@@ -3050,6 +3075,10 @@
       ? seriesList.find(s => (s.promptIds || []).includes(promptId))
       : null;
     await refreshPromptSeriesSelect(currentSeries ? currentSeries.id : '');
+
+    // When created from the series editor, the series is decided there
+    const seriesRow = seriesLabel ? seriesLabel.parentElement : null;
+    if (seriesRow) seriesRow.style.display = fromSeries ? 'none' : '';
 
     openModal('prompt-modal');
     // Ensure tag suggestions render immediately when modal opens
@@ -3118,6 +3147,20 @@
 
     // Refresh all tags list so new tags appear in dropdown
     await loadAllTags();
+
+    // Created from the series editor: append it there and go back to the series
+    if (pendingSeriesCreate) {
+      pendingSeriesCreate = false;
+      const saved = await Storage.getPrompt(prompt.id);
+      if (saved) seriesPromptCache.push(saved);
+      seriesDraftSteps.push([prompt.id]);
+      closeAllModals();
+      await renderAll();
+      openModal('series-modal');
+      renderSeriesEditor();
+      showToast(i18n.t('toast_saved'), 'success');
+      return;
+    }
 
     closeAllModals();
     renderAll();
@@ -3500,6 +3543,9 @@
 
   let editingSeriesId = null;
   let seriesDraftSteps = [];  // [[promptId, ...], ...] — a step may hold alternatives
+  let seriesSearchQuery = ''; // filter for the "add prompt" list in the editor
+  let seriesFolderCache = []; // folders, for the same search ranking as the list
+  let pendingSeriesCreate = false; // prompt editor opened from the series editor
   let seriesPromptCache = [];
   let seriesDrag = null;      // { seriesId, promptId, target, after }
   let seriesEditDrag = null;  // { id, target, after } — reordering inside the modal
@@ -3571,6 +3617,9 @@
           <div class="series-card-head">
             <span class="series-name" title="${escapeHtml(i18n.t('series_rename_hint'))}">${escapeHtml(series.name)}</span>
             <span class="series-count">${escapeHtml(countLabel)}</span>
+            <button type="button" class="series-run-toggle${series.inRunList ? ' is-on' : ''}"
+                    data-run-toggle="${escapeAttr(series.id)}"
+                    title="${escapeHtml(i18n.t('series_run_hint'))}">${escapeHtml(series.inRunList ? i18n.t('series_run_added') : i18n.t('series_run_add'))}</button>
           </div>
           ${folderMeta ? `<div class="series-card-folders">${folderMeta}</div>` : ''}
           <ol class="series-steps">${rows}</ol>
@@ -3592,6 +3641,17 @@
     const step = e.target.closest('.series-step');
     if (step) {
       await focusPromptInList(step.dataset.promptId);
+      return;
+    }
+
+    // Show / hide this series in the in-page run panel
+    const runToggle = e.target.closest('[data-run-toggle]');
+    if (runToggle) {
+      const series = (await Storage.getSeries()).find(s => s.id === runToggle.dataset.runToggle);
+      if (series) {
+        await Storage.setSeriesRunList(series.id, !series.inRunList);
+        await renderSeries();
+      }
       return;
     }
 
@@ -3697,12 +3757,27 @@
 
   async function openSeriesModal(seriesId = null, presetIds = []) {
     editingSeriesId = seriesId || null;
-    const [seriesList, prompts] = await Promise.all([Storage.getSeries(), Storage.getPrompts()]);
+    const [seriesList, prompts, folders] = await Promise.all([
+      Storage.getSeries(),
+      Storage.getPrompts(),
+      Storage.getFolders(),
+    ]);
     seriesPromptCache = prompts;
+    seriesFolderCache = folders;
     const series = seriesId ? seriesList.find(s => s.id === seriesId) : null;
     seriesDraftSteps = series
       ? (series.steps || []).map(step => step.slice())
       : presetIds.map(id => [id]);
+
+    // Fresh search state for every open (the query is per-editing session)
+    seriesSearchQuery = '';
+    const searchInput = document.getElementById('series-prompt-search');
+    if (searchInput) {
+      searchInput.value = '';
+      searchInput.placeholder = i18n.t('series_search_placeholder');
+    }
+    const createBtn = document.getElementById('btn-series-create-prompt');
+    if (createBtn) createBtn.textContent = i18n.t('series_create_prompt');
 
     document.getElementById('series-modal-title').textContent =
       i18n.t(series ? 'series_edit_title' : 'series_new');
@@ -3721,6 +3796,15 @@
     return seriesDraftSteps.findIndex(step => step.includes(id));
   }
 
+  /** Append a prompt to the draft as its own step (used by click / Enter). */
+  function addSeriesDraftPrompt(id) {
+    if (!id) return;
+    // A drag also fires a click on the detached row afterwards — never add twice
+    if (seriesDraftFlat().includes(id)) return;
+    seriesDraftSteps.push([id]);
+    renderSeriesEditor();
+  }
+
   function removeDraftPrompt(id) {
     seriesDraftSteps = seriesDraftSteps
       .map(step => step.filter(item => item !== id))
@@ -3728,9 +3812,13 @@
   }
 
   function renderSeriesEditor() {
+    renderSeriesSteps();
+    renderSeriesAvailable();
+  }
+
+  function renderSeriesSteps() {
     const stepsEl = document.getElementById('series-steps');
-    const availableEl = document.getElementById('series-available');
-    if (!stepsEl || !availableEl) return;
+    if (!stepsEl) return;
     const byId = new Map(seriesPromptCache.map(p => [p.id, p]));
 
     const total = seriesDraftSteps.length;
@@ -3755,15 +3843,34 @@
           return `<div class="series-step-group" data-step-index="${stepIndex}">${head}${rows}</div>`;
         }).join('')
       : `<p class="series-edit-empty">${escapeHtml(i18n.t('series_no_steps'))}</p>`;
+  }
+
+  /** The "add prompts" list: searchable, and it keeps its query while adding. */
+  function renderSeriesAvailable() {
+    const availableEl = document.getElementById('series-available');
+    if (!availableEl) return;
 
     const flat = seriesDraftFlat();
-    const remaining = seriesPromptCache.filter(p => !flat.includes(p.id));
-    availableEl.innerHTML = remaining.length
-      ? remaining.map(p => `<button type="button" class="series-available-item" draggable="true" data-add-id="${escapeAttr(p.id)}">
-            <span class="series-available-title">${escapeHtml(p.title)}</span>
-            <span class="series-available-action">+ ${escapeHtml(i18n.t('series_add_step'))}</span>
-          </button>`).join('')
-      : `<p class="series-edit-empty">${escapeHtml(i18n.t('series_no_prompts'))}</p>`;
+    const all = seriesPromptCache.filter(p => !flat.includes(p.id));
+    const query = seriesSearchQuery.trim();
+    const remaining = query
+      ? Storage.filterAndRankPrompts(all, query, { folders: seriesFolderCache })
+      : all;
+
+    const meta = i18n.t(
+      'series_available_meta',
+      String(remaining.length),
+      String(seriesPromptCache.length - all.length)
+    );
+
+    availableEl.innerHTML =
+      `<div class="series-available-meta">${escapeHtml(meta)}</div>` +
+      (remaining.length
+        ? remaining.map(p => `<button type="button" class="series-available-item" draggable="true" data-add-id="${escapeAttr(p.id)}">
+              <span class="series-available-title">${escapeHtml(p.title)}</span>
+              <span class="series-available-action">+ ${escapeHtml(i18n.t('series_add_step'))}</span>
+            </button>`).join('')
+        : `<p class="series-edit-empty">${escapeHtml(query ? i18n.t('series_no_match') : i18n.t('series_no_prompts'))}</p>`);
   }
 
   // ---- batch mode: drop the selected prompts into a series ----

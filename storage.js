@@ -652,6 +652,19 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     return { ...target, steps, promptIds: flattenSteps(steps) };
   }
 
+  /**
+   * Show / hide a series in the in-page run panel. Deliberately does NOT touch
+   * updatedAt: toggling this must not reshuffle the series list.
+   */
+  async function setSeriesRunList(seriesId, enabled) {
+    const data = await getAll();
+    const series = (data.series || []).find(s => s.id === seriesId);
+    if (!series) return false;
+    series.inRunList = Boolean(enabled);
+    await saveAll(data);
+    return true;
+  }
+
   /** Delete a series by id. Returns true when something was removed. */
   async function deleteSeries(id) {
     const data = await getAll();
@@ -1297,6 +1310,7 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     getSeries,
     saveSeries,
     deleteSeries,
+    setSeriesRunList,
     setSeriesPrompts,
     setSeriesSteps,
     setPromptSeries,

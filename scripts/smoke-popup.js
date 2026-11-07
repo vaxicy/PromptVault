@@ -176,6 +176,13 @@ function runScenario({ displayMode = 'list', sortMode = 'smart', query = '' }) {
   const second = list.listHtml.indexOf('直接生成图');
   add(first > -1 && second > first, 'list mode keeps series order');
   add(list.seriesHtml.includes('series-card'), 'series tab renders');
+  add(list.seriesHtml.includes('data-run-toggle'), 'series card has a run-list toggle');
+
+  // The editor was split into two renderers; a leftover reference to the other
+  // list's container would only blow up when the modal opens, so guard it here.
+  const src = read('popup.js');
+  const stepsFn = src.slice(src.indexOf('function renderSeriesSteps()'), src.indexOf('function renderSeriesAvailable()'));
+  add(!stepsFn.includes('availableEl'), 'renderSeriesSteps does not touch the available list');
   add(list.listHtml.includes('2/2 · B'), 'branch alternative gets an A/B badge');
   add(list.seriesHtml.includes('2 步 · 3 条'), 'series card counts steps and prompts');
   add(list.listHtml.includes('series-first') && list.listHtml.includes('series-last'),

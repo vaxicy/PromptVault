@@ -16,7 +16,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     const STR = {
       zh: {
         title: '系列',
-        empty: '还没有系列',
+        empty: '执行列表是空的',
+        emptyHint: '在扩展的「系列」页点「＋ 执行列表」，加入后才会显示在这里',
         autoSend: '自动发送',
         waitReply: '等回复完成再发下一条',
         manualNote: '此站点只能手动：插入后自己点发送，回复完成会自动进入下一步',
@@ -42,7 +43,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       },
       en: {
         title: 'Series',
-        empty: 'No series yet',
+        empty: 'Your run list is empty',
+        emptyHint: 'In the extension, open Series and press "+ Run list" — only those show up here',
         autoSend: 'Send automatically',
         waitReply: 'Wait for the reply, then next',
         manualNote: 'Manual on this site: press send yourself, the next step starts when the reply finishes',
@@ -134,7 +136,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-row:hover { border-color: #111; }
       .pv-row.is-picked { border-color: #111; box-shadow: inset 0 0 0 1px #111; }
       .pv-row span { color: #888; flex-shrink: 0; }
-      .pv-empty { padding: 12px 4px; font-size: 12px; color: #999; }
+      .pv-empty { padding: 12px 4px; font-size: 12px; color: #999; line-height: 1.5; }
+      .pv-empty span { display: block; margin-top: 6px; font-size: 11px; color: #aaa; }
       .pv-foot { border-top: 1px solid #eee; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
       .pv-opt { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #444; }
       .pv-opt input { margin: 0; }
@@ -171,7 +174,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
     async function loadData() {
       const [seriesList, prompts] = await Promise.all([Storage.getSeries(), Storage.getPrompts()]);
-      state.series = seriesList.filter(s => (s.steps || []).length);
+      // Only series explicitly added to the run list live in this panel
+      state.series = seriesList.filter(s => s.inRunList && (s.steps || []).length);
       state.prompts = new Map(prompts.map(p => [p.id, p]));
     }
 
@@ -207,7 +211,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
               <b>${escapeHtml(series.name)}</b>
               <span>${escapeHtml(T('steps', (series.steps || []).length))}</span>
             </button>`).join('')
-        : `<div class="pv-empty">${escapeHtml(T('empty'))}</div>`;
+        : `<div class="pv-empty">${escapeHtml(T('empty'))}<span>${escapeHtml(T('emptyHint'))}</span></div>`;
 
       body.innerHTML = rows;
 
@@ -541,6 +545,19 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       await loadData();
       render();
+    }
+
+    // Keep the run list fresh while the panel is open: adding a series from the
+    // popup should show up here without reopening the page.
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== 'local' || !changes.promptvault_data) return;
+        const runner = window.PromptVaultSeriesRunner;
+        if (runner && runner.isRunning()) return;
+        loadData().then(() => {
+          if (panel && !panel.classList.contains('hidden') && state.view === 'list') render();
+        });
+      });
     }
 
     document.addEventListener('keydown', (e) => {
