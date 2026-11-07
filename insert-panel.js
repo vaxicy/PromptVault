@@ -1,0 +1,565 @@
+/**
+ * PromptVault Insert Panel
+ *
+ * A floating ball + panel inside the page. Pick a series, press start, and the
+ * runner drives it step by step (insert → send → wait → next).
+ *
+ * Kept in a Shadow DOM: site CSS (ChatGPT, Claude, …) is aggressive and would
+ * otherwise wreck the panel.
+ */
+if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self) {
+  window.PromptVaultPanel = (() => {
+    const VAR_RE = /\{\{\s*([^{}]+?)\s*\}\}/g;
+    const CHATGPT_RE = /(^|\.)chatgpt\.com$|(^|\.)chat\.openai\.com$/;
+    const canAutoSend = CHATGPT_RE.test(location.hostname || '');
+
+    const STR = {
+      zh: {
+        title: '系列',
+        empty: '还没有系列',
+        autoSend: '自动发送',
+        waitReply: '等回复完成再发下一条',
+        manualNote: '此站点只能手动：插入后自己点发送，回复完成会自动进入下一步',
+        start: '开始执行',
+        pause: '暂停',
+        resume: '继续',
+        stop: '停止',
+        steps: '{0} 步',
+        varsWarn: '{0} 处变量没有存过值，会按留空处理',
+        progress: '步骤 {0}/{1}',
+        phaseInsert: '插入中…',
+        phaseSend: '发送中…',
+        phaseManual: '已插入，请点发送',
+        phaseWait: '等待回复完成…',
+        phasePause: '准备下一步…',
+        startRun: '准备中…',
+        stepDone: '这一步完成',
+        done: '系列已完成',
+        stopped: '已停止',
+        errInsert: '插入失败，已暂停',
+        errSend: '没能发送出去，已暂停',
+        errTimeout: '等待超时，已暂停',
+      },
+      en: {
+        title: 'Series',
+        empty: 'No series yet',
+        autoSend: 'Send automatically',
+        waitReply: 'Wait for the reply, then next',
+        manualNote: 'Manual on this site: press send yourself, the next step starts when the reply finishes',
+        start: 'Start',
+        pause: 'Pause',
+        resume: 'Resume',
+        stop: 'Stop',
+        steps: '{0} steps',
+        varsWarn: '{0} variable(s) have no saved value and will be left blank',
+        progress: 'Step {0}/{1}',
+        phaseInsert: 'Inserting…',
+        phaseSend: 'Sending…',
+        phaseManual: 'Inserted — press send',
+        phaseWait: 'Waiting for the reply…',
+        phasePause: 'Preparing next step…',
+        startRun: 'Starting…',
+        stepDone: 'Step done',
+        done: 'Series finished',
+        stopped: 'Stopped',
+        errInsert: 'Insert failed — paused',
+        errSend: 'Could not send — paused',
+        errTimeout: 'Timed out — paused',
+      },
+    };
+
+    const lang = (navigator.language || 'zh').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+    const T = (key, ...args) => {
+      let text = (STR[lang] && STR[lang][key]) || STR.zh[key] || key;
+      args.forEach((arg, i) => {
+        text = text.replace(new RegExp('\\{' + i + '\\}', 'g'), String(arg));
+      });
+      return text;
+    };
+
+    const escapeHtml = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+
+    const state = {
+      view: 'list',        // list | run
+      series: [],
+      prompts: new Map(),
+      picked: '',
+      autoSend: canAutoSend,
+      waitReply: true,
+      position: { right: 18, bottom: 96 },
+      status: '',
+      progress: '',
+      canPause: false,
+      paused: false,
+    };
+
+    let host = null;
+    let root = null;
+    let panel = null;
+    let body = null;
+    let foot = null;
+
+    const STYLE = `
+      :host { all: initial; }
+      * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+      .pv-ball {
+        position: fixed; z-index: 2147483000; width: 40px; height: 40px;
+        border-radius: 50%; background: #111; color: #fff; display: flex;
+        align-items: center; justify-content: center; cursor: pointer;
+        box-shadow: 0 6px 20px rgba(0,0,0,.28); font-size: 16px; user-select: none;
+        transition: transform .15s ease;
+      }
+      .pv-ball:hover { transform: scale(1.06); }
+      .pv-panel {
+        position: fixed; z-index: 2147483001; width: 300px; max-height: 70vh;
+        display: flex; flex-direction: column; background: #fff; color: #111;
+        border: 1px solid #e2e2e2; border-radius: 12px; overflow: hidden;
+        box-shadow: 0 12px 40px rgba(0,0,0,.22);
+      }
+      .pv-panel.hidden { display: none; }
+      .pv-head {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 10px 12px; border-bottom: 1px solid #eee; font-size: 13px; font-weight: 600;
+      }
+      .pv-x { border: none; background: none; font-size: 18px; line-height: 1; cursor: pointer; color: #888; }
+      .pv-body { padding: 8px; overflow-y: auto; }
+      .pv-row {
+        display: flex; width: 100%; align-items: center; justify-content: space-between;
+        gap: 8px; padding: 8px 10px; margin-bottom: 6px; border: 1px solid #e6e6e6;
+        border-radius: 8px; background: #fff; font-size: 12px; text-align: left;
+        cursor: pointer; color: #111;
+      }
+      .pv-row:hover { border-color: #111; }
+      .pv-row.is-picked { border-color: #111; box-shadow: inset 0 0 0 1px #111; }
+      .pv-row span { color: #888; flex-shrink: 0; }
+      .pv-empty { padding: 12px 4px; font-size: 12px; color: #999; }
+      .pv-foot { border-top: 1px solid #eee; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+      .pv-opt { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #444; }
+      .pv-opt input { margin: 0; }
+      .pv-opt.is-off { color: #aaa; }
+      .pv-note { font-size: 11px; color: #a26a00; line-height: 1.4; }
+      .pv-warn { font-size: 11px; color: #a26a00; line-height: 1.4; }
+      .pv-actions { display: flex; gap: 8px; }
+      .pv-btn {
+        flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid #ddd;
+        background: #fff; color: #111; font-size: 12px; font-weight: 600; cursor: pointer;
+      }
+      .pv-btn:hover { border-color: #111; }
+      .pv-btn.primary { background: #111; border-color: #111; color: #fff; }
+      .pv-btn:disabled { opacity: .45; cursor: default; }
+      .pv-status { font-size: 12px; color: #333; line-height: 1.5; }
+      .pv-progress { font-size: 11px; color: #888; }
+      @media (prefers-color-scheme: dark) {
+        .pv-panel { background: #1b1b1b; color: #f2f2f2; border-color: #333; }
+        .pv-head, .pv-foot { border-color: #2c2c2c; }
+        .pv-row { background: #1b1b1b; color: #f2f2f2; border-color: #333; }
+        .pv-row span, .pv-progress, .pv-empty { color: #9a9a9a; }
+        .pv-btn { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
+        .pv-btn.primary { background: #f2f2f2; color: #111; border-color: #f2f2f2; }
+        .pv-status { color: #ddd; }
+      }
+    `;
+
+    function el(tag, className, html) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (html != null) node.innerHTML = html;
+      return node;
+    }
+
+    async function loadData() {
+      const [seriesList, prompts] = await Promise.all([Storage.getSeries(), Storage.getPrompts()]);
+      state.series = seriesList.filter(s => (s.steps || []).length);
+      state.prompts = new Map(prompts.map(p => [p.id, p]));
+    }
+
+    function resolveContent(prompt) {
+      const values = prompt.__values || {};
+      return String(prompt.content || '').replace(VAR_RE, (match, name) => {
+        const key = String(name).trim();
+        return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : '';
+      });
+    }
+
+    function missingVarCount(prompts) {
+      let missing = 0;
+      prompts.forEach(prompt => {
+        const values = prompt.__values || {};
+        const names = new Set();
+        let m;
+        VAR_RE.lastIndex = 0;
+        while ((m = VAR_RE.exec(String(prompt.content || ''))) !== null) names.add(m[1].trim());
+        names.forEach(name => {
+          if (!Object.prototype.hasOwnProperty.call(values, name)) missing += 1;
+        });
+      });
+      return missing;
+    }
+
+    function renderList() {
+      state.view = 'list';
+      const rows = state.series.length
+        ? state.series.map(series => `
+            <button class="pv-row${series.id === state.picked ? ' is-picked' : ''}"
+                    data-action="pick" data-id="${escapeHtml(series.id)}">
+              <b>${escapeHtml(series.name)}</b>
+              <span>${escapeHtml(T('steps', (series.steps || []).length))}</span>
+            </button>`).join('')
+        : `<div class="pv-empty">${escapeHtml(T('empty'))}</div>`;
+
+      body.innerHTML = rows;
+
+      const picked = state.series.find(s => s.id === state.picked);
+      let warn = '';
+      if (picked) {
+        const prompts = (picked.steps || []).map(ids => state.prompts.get(ids[0])).filter(Boolean);
+        const missing = missingVarCount(prompts);
+        if (missing > 0) {
+          warn = `<div class="pv-warn">${escapeHtml(T('varsWarn', missing))}</div>`;
+        }
+      }
+
+      foot.innerHTML = `
+        <label class="pv-opt${canAutoSend ? '' : ' is-off'}">
+          <input type="checkbox" data-action="opt-autosend" ${state.autoSend ? 'checked' : ''} ${canAutoSend ? '' : 'disabled'}>
+          ${escapeHtml(T('autoSend'))}
+        </label>
+        <label class="pv-opt">
+          <input type="checkbox" data-action="opt-wait" ${state.waitReply ? 'checked' : ''}>
+          ${escapeHtml(T('waitReply'))}
+        </label>
+        ${canAutoSend ? '' : `<div class="pv-note">${escapeHtml(T('manualNote'))}</div>`}
+        ${warn}
+        <div class="pv-actions">
+          <button class="pv-btn primary" data-action="start" ${state.picked ? '' : 'disabled'}>${escapeHtml(T('start'))}</button>
+        </div>`;
+    }
+
+    function renderRun() {
+      state.view = 'run';
+      body.innerHTML = `<div class="pv-status">${escapeHtml(state.status)}</div>`;
+      foot.innerHTML = `
+        <div class="pv-progress">${escapeHtml(state.progress)}</div>
+        <div class="pv-actions">
+          ${state.canPause
+            ? `<button class="pv-btn" data-action="toggle-pause">${escapeHtml(state.paused ? T('resume') : T('pause'))}</button>`
+            : ''}
+          <button class="pv-btn" data-action="stop">${escapeHtml(T('stop'))}</button>
+        </div>`;
+    }
+
+    function render() {
+      if (state.view === 'run') renderRun();
+      else renderList();
+    }
+
+    function setRunStatus(status, progress) {
+      state.view = 'run';
+      state.status = status;
+      if (progress) state.progress = progress;
+      render();
+    }
+
+    /** Collect the resolved step contents for a series (first alternative wins). */
+    function buildSteps(series) {
+      const prompts = [];
+      (series.steps || []).forEach(ids => {
+        const prompt = state.prompts.get(ids[0]);
+        if (prompt) prompts.push(prompt);
+      });
+      return prompts;
+    }
+
+    async function startRun() {
+      const series = state.series.find(s => s.id === state.picked);
+      if (!series) return;
+
+      // Remembered values fill the {{variables}}; unknown ones are left blank
+      const prompts = buildSteps(series);
+      await Promise.all(prompts.map(async prompt => {
+        prompt.__values = await Storage.getVariableValues(prompt.id);
+      }));
+
+      const steps = prompts.map(prompt => ({ title: prompt.title, content: resolveContent(prompt) }));
+      if (!steps.length) return;
+
+      state.canPause = true;
+      state.paused = false;
+      setRunStatus(T('startRun'), T('progress', 1, steps.length));
+
+      const result = await window.PromptVaultSeriesRunner.run({
+        steps,
+        options: {
+          autoSend: canAutoSend && state.autoSend,
+          waitForReply: state.waitReply,
+          settleMs: 1200,
+          // image generation can take minutes
+          stepTimeoutMs: 180000,
+        },
+        onEvent: onRunEvent,
+      });
+
+      state.canPause = false;
+      if (!result.ok && result.reason === 'busy') {
+        setRunStatus(T('errInsert'), '');
+      }
+    }
+
+    function onRunEvent(event) {
+      const index = typeof event.index === 'number' ? event.index : 0;
+      const total = event.total || 0;
+      const progress = total ? T('progress', Math.min(index + 1, total), total) : '';
+
+      switch (event.type) {
+        case 'start':
+          setRunStatus(T('startRun'), progress);
+          break;
+        case 'step': {
+          const phase = {
+            insert: T('phaseInsert'),
+            send: T('phaseSend'),
+            'manual-send': T('phaseManual'),
+            wait: T('phaseWait'),
+            pause: T('phasePause'),
+          }[event.phase] || '';
+          setRunStatus(phase, progress);
+          break;
+        }
+        case 'step-done':
+          setRunStatus(T('stepDone'), progress);
+          break;
+        case 'done':
+          state.canPause = false;
+          setRunStatus(T('done'), '');
+          break;
+        case 'stopped':
+          state.canPause = false;
+          setRunStatus(T('stopped'), '');
+          break;
+        case 'error': {
+          state.canPause = false;
+          const message = {
+            'insert-failed': T('errInsert'),
+            'send-failed': T('errSend'),
+            timeout: T('errTimeout'),
+          }[event.message] || String(event.message || '');
+          setRunStatus(message, progress);
+          break;
+        }
+        default:
+          break;
+      }
+    }
+
+    function onAction(action, target) {
+      const runner = window.PromptVaultSeriesRunner;
+
+      if (action === 'pick') {
+        state.picked = target.dataset.id;
+        render();
+        return;
+      }
+      if (action === 'opt-autosend') {
+        state.autoSend = Boolean(target.checked);
+        saveOptions();
+        return;
+      }
+      if (action === 'opt-wait') {
+        state.waitReply = Boolean(target.checked);
+        saveOptions();
+        return;
+      }
+      if (action === 'start') {
+        if (runner && !runner.isRunning()) startRun();
+        return;
+      }
+      if (action === 'toggle-pause') {
+        if (!runner) return;
+        if (runner.isPaused()) {
+          runner.resume();
+          state.paused = false;
+        } else {
+          runner.pause();
+          state.paused = true;
+        }
+        render();
+        return;
+      }
+      if (action === 'stop') {
+        if (runner) runner.stop();
+        return;
+      }
+      if (action === 'close') {
+        panel.classList.add('hidden');
+        return;
+      }
+      if (action === 'open') {
+        const wasHidden = panel.classList.contains('hidden');
+        panel.classList.toggle('hidden');
+        // Reopening after a finished run should land on the list, not the
+        // stale progress screen — and the series may have changed since.
+        const idle = !runner || !runner.isRunning();
+        if (wasHidden && idle) {
+          loadData().then(() => {
+            state.view = 'list';
+            render();
+          });
+        }
+      }
+    }
+
+    function saveOptions() {
+      Storage.saveSettings({
+        insertPanel: {
+          autoSend: state.autoSend,
+          waitReply: state.waitReply,
+          right: state.position.right,
+          bottom: state.position.bottom,
+        },
+      });
+    }
+
+    function applyPosition() {
+      const ball = root.querySelector('.pv-ball');
+      if (!ball) return;
+      ball.style.right = state.position.right + 'px';
+      ball.style.bottom = state.position.bottom + 'px';
+      placePanel();
+    }
+
+    function placePanel() {
+      if (!panel) return;
+      panel.style.right = state.position.right + 'px';
+      // open above the ball when there is room
+      const spaceBelow = window.innerHeight - state.position.bottom;
+      if (spaceBelow < 380) {
+        panel.style.bottom = (state.position.bottom + 52) + 'px';
+        panel.style.top = 'auto';
+      } else {
+        panel.style.top = Math.max(12, window.innerHeight - state.position.bottom - 52 - 380) + 'px';
+        panel.style.bottom = 'auto';
+      }
+    }
+
+    function makeDraggable(ball) {
+      let startX = 0;
+      let startY = 0;
+      let moved = false;
+      let dragging = false;
+
+      ball.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        moved = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        ball.setPointerCapture(e.pointerId);
+      });
+
+      ball.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+        moved = true;
+        state.position.right = Math.max(8, state.position.right - dx);
+        state.position.bottom = Math.max(8, state.position.bottom - dy);
+        startX = e.clientX;
+        startY = e.clientY;
+        applyPosition();
+      });
+
+      ball.addEventListener('pointerup', (e) => {
+        dragging = false;
+        try { ball.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        if (moved) {
+          saveOptions();
+          return;
+        }
+        onAction('open');
+      });
+    }
+
+    async function mount() {
+      if (host) return;
+      host = document.createElement('div');
+      host.id = 'promptvault-panel-host';
+      host.style.all = 'initial';
+      root = host.attachShadow({ mode: 'open' });
+
+      const style = document.createElement('style');
+      style.textContent = STYLE;
+
+      const ball = el('div', 'pv-ball', '▶');
+      ball.setAttribute('role', 'button');
+      ball.title = T('title');
+
+      panel = el('div', 'pv-panel hidden');
+      panel.innerHTML = `
+        <div class="pv-head"><span>${escapeHtml(T('title'))}</span>
+          <button class="pv-x" data-action="close">&times;</button></div>`;
+
+      body = el('div', 'pv-body');
+      foot = el('div', 'pv-foot');
+      panel.appendChild(body);
+      panel.appendChild(foot);
+
+      root.appendChild(style);
+      root.appendChild(panel);
+      root.appendChild(ball);
+      document.documentElement.appendChild(host);
+
+      root.addEventListener('click', (e) => {
+        const target = e.target.closest('[data-action]');
+        if (!target) return;
+        // Checkboxes are handled by `change`, otherwise the state flips twice
+        if (target.tagName === 'INPUT') return;
+        e.preventDefault();
+        onAction(target.dataset.action, target);
+      });
+      root.addEventListener('change', (e) => {
+        const target = e.target.closest('[data-action]');
+        if (!target) return;
+        if (target.dataset.action === 'opt-autosend' || target.dataset.action === 'opt-wait') {
+          onAction(target.dataset.action, target);
+        }
+      });
+
+      makeDraggable(ball);
+      applyPosition();
+
+      const settings = await Storage.getSettings();
+      const saved = settings && settings.insertPanel;
+      if (saved) {
+        state.autoSend = canAutoSend ? saved.autoSend !== false : false;
+        state.waitReply = saved.waitReply !== false;
+        if (typeof saved.right === 'number') state.position.right = saved.right;
+        if (typeof saved.bottom === 'number') state.position.bottom = saved.bottom;
+        applyPosition();
+      }
+
+      await loadData();
+      render();
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (!e.altKey || !e.shiftKey) return;
+      // e.code is layout independent: Alt+Shift+S yields "ß" on some layouts
+      if (e.code !== 'KeyS' && String(e.key).toLowerCase() !== 's') return;
+      e.preventDefault();
+      if (!host) mount();
+      else onAction('open');
+    });
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', mount, { once: true });
+    } else {
+      mount();
+    }
+
+    return { mount, open: () => onAction('open') };
+  })();
+}
+
+var PromptVaultPanel = window.PromptVaultPanel;

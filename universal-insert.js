@@ -172,8 +172,11 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
    * Main entry point: insert text into the currently active element.
    * @returns {boolean} success
    */
-  function insertText(text) {
+  function insertText(text, options) {
     if (!text) return false;
+    // Series runner drives insert → send itself, so it opts out of the global
+    // "auto send after insert" behaviour to avoid sending twice.
+    const opts = options || {};
 
     const activeEl = getActiveElement();
 
@@ -187,7 +190,7 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
         if (insertIntoIframe(activeEl, text)) {
           recordUsage(text);
           showToast(i18n.t('toast_inserted'));
-          maybeAutoSend();
+          if (!opts.skipAutoSend) maybeAutoSend();
           return true;
         }
       }
@@ -215,7 +218,7 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
 
       recordUsage(text);
       showToast(i18n.t('toast_inserted'));
-      maybeAutoSend();
+      if (!opts.skipAutoSend) maybeAutoSend();
       return true;
     } catch (err) {
       console.error('[PromptVault] Insert failed:', err);

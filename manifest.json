@@ -19,6 +19,8 @@
         "pinyin-map.js",
         "storage.js",
         "universal-insert.js",
+        "series-runner.js",
+        "insert-panel.js",
         "content.js"
       ],
       "run_at": "document_end"

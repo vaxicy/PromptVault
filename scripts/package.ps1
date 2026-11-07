@@ -65,6 +65,8 @@ $Include = @(
     'pinyin-map.js',
     'content.js',
     'universal-insert.js',
+    'series-runner.js',
+    'insert-panel.js',
     'welcome.html',
     'welcome.js',
     'welcome.css',
