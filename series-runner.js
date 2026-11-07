@@ -11,7 +11,7 @@
  */
 if (typeof window.PromptVaultSeriesRunner === 'undefined') {
   window.PromptVaultSeriesRunner = (() => {
-    const POLL_MS = 250;
+    const POLL_MS = 150;
 
     const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -164,12 +164,13 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
     }
 
     /**
-     * 'send' (idle, sendable) | 'stop' (generating) | 'unknown'
+     * 'send' (idle, sendable) | 'stop' (generating) | 'none' (no composer
+     * button at all — ChatGPT shows the mic button once the box is empty).
      * A "send" button that is disabled means the site is still busy.
      */
     function composerState(adapter) {
       const el = composerButtonNode(adapter);
-      if (!el) return 'unknown';
+      if (!el) return 'none';
       const probe = `${el.getAttribute('aria-label') || el.title || ''} ${el.getAttribute('data-testid') || ''}`;
       if (STOP_LABEL.test(probe)) return 'stop';
       if (SEND_LABEL.test(probe)) return isButtonDisabled(el) ? 'stop' : 'send';
@@ -242,7 +243,12 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
         clickComposer(adapter);
         started = await waitForComposer(adapter, 'stop', opts.retryStartMs || 6000);
         if (started === 'ok') return true;
-        return isEditableEmpty(adapter.input());
+        if (isEditableEmpty(adapter.input())) return true;
+
+        // Last resort: submit with Enter (some builds only react to the key)
+        const input = adapter.input();
+        if (input) pressEnter(input);
+        return leftComposer(adapter, 2000);
       }
 
       const clickOnce = () => {
@@ -360,16 +366,32 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
      * ChatGPT: the composer button returning to "send" is the signal.
      */
     async function waitForFinish(adapter, opts) {
-      if (adapter.composer) {
-        const result = await waitForComposer(adapter, 'send', opts.stepTimeoutMs);
-        if (result === 'aborted') return 'aborted';
-        if (result === 'ok' || result === 'skipped') {
-          await sleep(400);   // let the final chunk render before the next insert
+      if (!adapter.composer) return waitForTextReply(adapter, opts);
+
+      const startedAt = Date.now();
+      let idlePolls = 0;
+
+      while (Date.now() - startedAt < opts.stepTimeoutMs) {
+        if (state.aborted) return 'aborted';
+        if (state.skipWait) {
+          state.skipWait = false;
           return 'done';
         }
-        return 'timeout';
+
+        // "stop" means still generating. Anything else — the send button back,
+        // or the mic button because the composer is empty — means it finished.
+        if (composerState(adapter) === 'stop') {
+          idlePolls = 0;
+        } else {
+          idlePolls += 1;
+          if (idlePolls >= 2) {
+            await sleep(opts.finishBufferMs || 120);
+            return 'done';
+          }
+        }
+        await sleep(POLL_MS);
       }
-      return waitForTextReply(adapter, opts);
+      return 'timeout';
     }
 
     /**

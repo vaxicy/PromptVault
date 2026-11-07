@@ -32,7 +32,7 @@ class FakeEl {
   dispatchEvent(evt) { this.dispatched.push(evt); return true; }
 }
 
-function makePage({ answerMs = 260, neverFinish = false } = {}) {
+function makePage({ answerMs = 260, neverFinish = false, micAfterDone = false } = {}) {
   const page = {
     input: new FakeEl('div'),
     sendBtn: new FakeEl('button'),
@@ -40,6 +40,8 @@ function makePage({ answerMs = 260, neverFinish = false } = {}) {
     last: new FakeEl('div'),
     inserts: [],
     sends: 0,
+    // ChatGPT swaps in the mic button once the composer is empty
+    composerVisible: true,
   };
 
   page.input.attrs.contenteditable = 'true';
@@ -64,8 +66,12 @@ function makePage({ answerMs = 260, neverFinish = false } = {}) {
       page.last.innerText = 'final answer';
       if (!neverFinish) {
         page.stopBtn = null;                   // generation finished
-        page.sendBtn.attrs['data-testid'] = 'send-button';
-        page.sendBtn.attrs['aria-label'] = 'Send message';
+        if (micAfterDone) {
+          page.composerVisible = false;        // empty box → mic button
+        } else {
+          page.sendBtn.attrs['data-testid'] = 'send-button';
+          page.sendBtn.attrs['aria-label'] = 'Send message';
+        }
       }
     }, answerMs);
   };
@@ -73,7 +79,7 @@ function makePage({ answerMs = 260, neverFinish = false } = {}) {
   const doc = {
     querySelector: (sel) => {
       if (sel === '#prompt-textarea') return page.input;
-      if (sel.includes('send-button')) return page.sendBtn;
+      if (sel.includes('send-button')) return page.composerVisible === false ? null : page.sendBtn;
       if (sel.includes('stop-button')) return page.stopBtn;
       return null;
     },
@@ -83,9 +89,9 @@ function makePage({ answerMs = 260, neverFinish = false } = {}) {
   return { page, doc };
 }
 
-function runCase({ answerMs, neverFinish, steps = 2, options = {} }) {
+function runCase({ answerMs, neverFinish, micAfterDone, steps = 2, options = {} }) {
   return new Promise((resolve) => {
-    const { page, doc } = makePage({ answerMs, neverFinish });
+    const { page, doc } = makePage({ answerMs, neverFinish, micAfterDone });
     const events = [];
     let inserted = 0;
 
@@ -98,7 +104,16 @@ function runCase({ answerMs, neverFinish, steps = 2, options = {} }) {
       document: doc,
       navigator: { language: 'zh-CN' },
       UniversalInsert: {
-        insertText: (text) => { inserted += 1; page.inserts.push(text); page.input.innerText = text; return true; },
+        insertText: (text) => {
+          inserted += 1;
+          page.inserts.push(text);
+          page.input.innerText = text;
+          // Typing brings the send button back (it is a mic while the box is empty)
+          page.composerVisible = true;
+          page.sendBtn.attrs['data-testid'] = 'send-button';
+          page.sendBtn.attrs['aria-label'] = 'Send message';
+          return true;
+        },
         findVisibleInput: () => page.input,
       },
     };
@@ -152,6 +167,11 @@ function runCase({ answerMs, neverFinish, steps = 2, options = {} }) {
   add(b.page.sends === 1, 'stops after one send when the reply never finishes');
   add(b.events.some(e => e.type === 'error' && e.message === 'timeout'), 'reports a timeout');
   add(!b.events.some(e => e.type === 'done'), 'does not report done on timeout');
+
+  // Case 4: the composer ends up as the mic button (empty box) — still done
+  const d = await runCase({ answerMs: 260, micAfterDone: true });
+  add(d.page.sends === 2, 'finishes even when the composer turns into the mic button');
+  add(d.events.some(e => e.type === 'done'), 'reports done with a mic-only composer');
 
   // Case 3: autoSend off -> waits for the user, then continues
   const c = await runCase({ answerMs: 260, options: { autoSend: false, waitForReply: false, stepTimeoutMs: 800 } });

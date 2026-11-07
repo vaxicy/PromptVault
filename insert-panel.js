@@ -156,17 +156,20 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
       .pv-panel.hidden { display: none; }
       .pv-head {
-        display: flex; align-items: center; justify-content: space-between;
-        padding: 10px 12px; border-bottom: 1px solid #eee; font-size: 13px; font-weight: 600;
+        display: flex; align-items: center; gap: 6px;
+        height: 40px; padding: 0 10px;
+        border-bottom: 1px solid #eee;
+        font-size: 12px; font-weight: 600;
       }
-      .pv-x { border: none; background: none; font-size: 18px; line-height: 1; cursor: pointer; color: #888; }
-      .pv-back {
+      /* One style for every header glyph (back / close) */
+      .pv-icon-btn {
         display: inline-flex; align-items: center; justify-content: center;
-        width: 22px; height: 22px; padding: 0; border: none; background: none;
-        color: #888; font-size: 15px; line-height: 1; cursor: pointer; font-family: inherit;
+        width: 24px; height: 24px; padding: 0; flex-shrink: 0;
+        border: none; border-radius: 6px; background: transparent;
+        color: #888; cursor: pointer;
       }
-      .pv-back:hover { color: #111; }
-      .pv-back.is-off { visibility: hidden; }
+      .pv-icon-btn:hover { background: rgba(128, 128, 128, 0.16); color: #111; }
+      .pv-icon-btn.is-off { visibility: hidden; }
       .pv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .pv-detail-title { font-size: 12px; font-weight: 600; margin-bottom: 6px; }
       .pv-detail-body {
@@ -200,6 +203,13 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-empty { padding: 12px 4px; font-size: 12px; color: #999; line-height: 1.5; }
       .pv-empty span { display: block; margin-top: 6px; font-size: 11px; color: #aaa; }
       .pv-scratch-row { cursor: default; align-items: center; }
+      /* Wide enough for its label: .pv-mini is a fixed 22px icon square */
+      .pv-row-btn {
+        flex-shrink: 0; padding: 3px 10px; border: 1px solid #ddd; border-radius: 6px;
+        background: #fff; color: #111; font-family: inherit; font-size: 11px;
+        line-height: 1.2; white-space: nowrap; cursor: pointer;
+      }
+      .pv-row-btn:hover { border-color: #111; }
       .pv-mini {
         display: inline-flex; align-items: center; justify-content: center;
         width: 22px; height: 22px; padding: 0;
@@ -253,8 +263,9 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         .pv-btn.primary { background: #f2f2f2; color: #111; border-color: #f2f2f2; }
         .pv-status { color: #ddd; }
         .pv-mini { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
+        .pv-row-btn { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
         .pv-srow { border-color: #2c2c2c; }
-        .pv-back:hover, .pv-x:hover { color: #f2f2f2; }
+        .pv-icon-btn:hover { background: rgba(255, 255, 255, 0.14); color: #f2f2f2; }
         .pv-detail-body { border-color: #2c2c2c; background: #232323; }
         .pv-detail-edit { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
       }
@@ -318,7 +329,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       const scratchRow = hasScratch
         ? `<div class="pv-row pv-scratch-row">
              <b data-action="scratch-open">${escapeHtml(T('scratch'))} · ${state.scratch.length}</b>
-             <button class="pv-mini" data-action="scratch-run-saved">${escapeHtml(T('start'))}</button>
+             <button class="pv-row-btn" data-action="scratch-run-saved">${escapeHtml(T('start'))}</button>
            </div>`
         : '';
 
@@ -886,9 +897,20 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       panel = el('div', 'pv-panel hidden');
       panel.innerHTML = `
         <div class="pv-head">
-          <button class="pv-back is-off" data-action="back">&#8592;</button>
+          <button class="pv-icon-btn pv-back is-off" data-action="back">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
           <span class="pv-title">${escapeHtml(T('title'))}</span>
-          <button class="pv-x" data-action="close">&times;</button>
+          <button class="pv-icon-btn pv-x" data-action="close">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+            </svg>
+          </button>
         </div>`;
 
       body = el('div', 'pv-body');
