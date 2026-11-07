@@ -46,6 +46,25 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
           document.querySelector('[data-testid="stop-button"]') ||
           document.querySelector('button[aria-label*="Stop"]') ||
           document.querySelector('#composer-submit-button[aria-label*="Stop"]'),
+        // One button, two states: it is the send button when idle and turns
+        // into the stop button while generating. Read its aria-label/testid.
+        composer: () => {
+          const explicit =
+            document.querySelector('#composer-submit-button') ||
+            document.querySelector('button[data-testid="send-button"]') ||
+            document.querySelector('button[data-testid="stop-button"]');
+          if (explicit) return explicit;
+
+          // The composer button shares a utility class with the voice button,
+          // so match on the accessible name instead of the class alone.
+          const buttons = document.querySelectorAll('button[aria-label], button[class*="size-token-button-composer"]');
+          for (const el of buttons) {
+            const label = String(el.getAttribute('aria-label') || '');
+            if (/(voice|audio|mic|语音|听写|dictat)/i.test(label)) continue;
+            if (/(send|stop|发送|停止|中止)/i.test(label)) return el;
+          }
+          return null;
+        },
         lastMessage: () => lastOf(document.querySelectorAll('[data-message-author-role="assistant"]')),
       },
       {
@@ -85,6 +104,7 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
       running: false,
       aborted: false,
       paused: false,
+      skipWait: false,   // set by the panel's "next now" button
       stepIndex: 0,
       stepTotal: 0,
       adapterId: 'generic',
@@ -123,19 +143,69 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
       el.dispatchEvent(new KeyboardEvent('keyup', opts));
     }
 
-    /** Click the site's send button; returns true when a send was triggered. */
-    async function sendStep(adapter) {
-      const btn = adapter.send ? adapter.send() : null;
-      if (btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true') {
-        btn.click();
-      } else {
-        const input = adapter.input();
-        if (!input) return false;
-        pressEnter(input);
-      }
+    // ---- composer button: the most reliable signal on ChatGPT ----
+    // While generating, the composer button *becomes* the stop button (same
+    // element, different icon/label). Watching that one button is far more
+    // robust than hunting for a separate "stop" node, which no longer exists.
+    const STOP_LABEL = /(stop|停止|中止|终止)/i;
+    const SEND_LABEL = /(send|发送)/i;
 
-      // Confirm it left the composer (or the site switched to "generating")
-      for (let i = 0; i < 24; i += 1) {
+    function composerButtonNode(adapter) {
+      if (!adapter.composer) return null;
+      try {
+        return adapter.composer();
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function isButtonDisabled(el) {
+      return Boolean(el.disabled) || el.getAttribute('aria-disabled') === 'true';
+    }
+
+    /**
+     * 'send' (idle, sendable) | 'stop' (generating) | 'unknown'
+     * A "send" button that is disabled means the site is still busy.
+     */
+    function composerState(adapter) {
+      const el = composerButtonNode(adapter);
+      if (!el) return 'unknown';
+      const probe = `${el.getAttribute('aria-label') || el.title || ''} ${el.getAttribute('data-testid') || ''}`;
+      if (STOP_LABEL.test(probe)) return 'stop';
+      if (SEND_LABEL.test(probe)) return isButtonDisabled(el) ? 'stop' : 'send';
+
+      // Unreadable label: fall back to the site's separate stop button, then to
+      // the disabled state of the composer button itself.
+      if (adapter.stop && adapter.stop()) return 'stop';
+      return isButtonDisabled(el) ? 'stop' : 'send';
+    }
+
+    function clickComposer(adapter) {
+      const el = composerButtonNode(adapter);
+      if (!el || isButtonDisabled(el)) return false;
+      el.click();
+      return true;
+    }
+
+    /** Poll until the composer button reaches `want`. 'skipped' when the user asks. */
+    async function waitForComposer(adapter, want, timeoutMs) {
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < timeoutMs) {
+        if (state.aborted) return 'aborted';
+        if (state.skipWait) {
+          state.skipWait = false;
+          return 'skipped';
+        }
+        if (composerState(adapter) === want) return 'ok';
+        await sleep(POLL_MS);
+      }
+      return 'timeout';
+    }
+
+    /** Has the composer been submitted? Either "generating" started or it emptied. */
+    async function leftComposer(adapter, timeoutMs) {
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < timeoutMs) {
         await sleep(120);
         if (adapter.stop && adapter.stop()) return true;
         if (isEditableEmpty(adapter.input())) return true;
@@ -143,8 +213,78 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
       return false;
     }
 
+    /**
+     * Send the current composer content.
+     *
+     * ChatGPT path: wait for the button to read "send", click it, then wait for
+     * it to flip to "stop" — that flip is the proof the message went out.
+     * Other sites: poll a send button / press Enter, then confirm by the legacy
+     * signals (generating started, or the composer emptied).
+     */
+    async function sendStep(adapter, opts) {
+      if (adapter.composer) {
+        const ready = await waitForComposer(adapter, 'send', opts.sendReadyMs || 3000);
+        if (ready === 'aborted') return false;
+
+        let clicked = clickComposer(adapter);
+        if (!clicked && window.UniversalInsert && typeof UniversalInsert.sendWhenReady === 'function') {
+          clicked = await UniversalInsert.sendWhenReady(2000, 100);
+        }
+
+        let started = await waitForComposer(adapter, 'stop', opts.startMs || 8000);
+        if (started === 'ok') return true;
+
+        // A very fast answer can already be back to "send"; an emptied composer
+        // still proves the message was submitted.
+        if (isEditableEmpty(adapter.input())) return true;
+
+        // React occasionally drops the first click — try once more.
+        clickComposer(adapter);
+        started = await waitForComposer(adapter, 'stop', opts.retryStartMs || 6000);
+        if (started === 'ok') return true;
+        return isEditableEmpty(adapter.input());
+      }
+
+      const clickOnce = () => {
+        const btn = (adapter.send ? adapter.send() : null) ||
+          (window.UniversalInsert && UniversalInsert.findSendButton
+            ? UniversalInsert.findSendButton()
+            : null);
+        if (!btn || isButtonDisabled(btn)) return false;
+        btn.click();
+        return true;
+      };
+
+      let clicked = false;
+      if (window.UniversalInsert && typeof UniversalInsert.sendWhenReady === 'function') {
+        clicked = await UniversalInsert.sendWhenReady(2500, 100);
+      }
+      if (!clicked) clicked = clickOnce();
+
+      // Fallback: Enter key on the composer (some editors only submit that way)
+      if (!clicked) {
+        const input = adapter.input();
+        if (input) pressEnter(input);
+      }
+
+      if (await leftComposer(adapter, 3000)) return true;
+
+      if (window.UniversalInsert && typeof UniversalInsert.sendWhenReady === 'function') {
+        await UniversalInsert.sendWhenReady(1500, 100);
+      } else {
+        clickOnce();
+      }
+      return leftComposer(adapter, 3000);
+    }
+
     /** Wait until the user sends the step manually (auto-send off). */
     async function waitForManualSend(adapter, opts) {
+      if (adapter.composer) {
+        // The user presses send → the button flips to "stop"
+        const started = await waitForComposer(adapter, 'stop', opts.stepTimeoutMs);
+        return started === 'ok';
+      }
+
       const t0 = Date.now();
       while (Date.now() - t0 < opts.stepTimeoutMs) {
         if (state.aborted) return false;
@@ -160,10 +300,10 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
     }
 
     /**
-     * Resolve when the current answer is done.
-     * Returns 'done' | 'timeout' | 'aborted'.
+     * Text-quiescence fallback, used only when the site gives us no composer
+     * state to watch.
      */
-    async function waitForReply(adapter, opts) {
+    async function waitForTextReply(adapter, opts) {
       const t0 = Date.now();
       const startText = snapshot(adapter.lastMessage());
       let lastText = startText;
@@ -173,6 +313,10 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
 
       while (Date.now() - t0 < opts.stepTimeoutMs) {
         if (state.aborted) return 'aborted';
+        if (state.skipWait) {
+          state.skipWait = false;
+          return 'done';
+        }
 
         const stopBtn = adapter.stop ? adapter.stop() : null;
         if (stopBtn) {
@@ -209,6 +353,23 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
         await sleep(POLL_MS);
       }
       return 'timeout';
+    }
+
+    /**
+     * Wait for the current answer to finish.
+     * ChatGPT: the composer button returning to "send" is the signal.
+     */
+    async function waitForFinish(adapter, opts) {
+      if (adapter.composer) {
+        const result = await waitForComposer(adapter, 'send', opts.stepTimeoutMs);
+        if (result === 'aborted') return 'aborted';
+        if (result === 'ok' || result === 'skipped') {
+          await sleep(400);   // let the final chunk render before the next insert
+          return 'done';
+        }
+        return 'timeout';
+      }
+      return waitForTextReply(adapter, opts);
     }
 
     /**
@@ -258,7 +419,7 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
 
           if (opts.autoSend) {
             emit({ type: 'step', index: i, total: steps.length, phase: 'send' });
-            const sent = await sendStep(adapter);
+            const sent = await sendStep(adapter, opts);
             if (!sent) {
               failed = true;
               emit({ type: 'error', index: i, message: 'send-failed' });
@@ -276,7 +437,7 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
 
           if (opts.waitForReply) {
             emit({ type: 'step', index: i, total: steps.length, phase: 'wait' });
-            const result = await waitForReply(adapter, opts);
+            const result = await waitForFinish(adapter, opts);
             if (result === 'aborted') break;
             if (result === 'timeout') {
               failed = true;
@@ -319,6 +480,12 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
     function stop() {
       state.aborted = true;
       state.paused = false;
+      state.skipWait = false;
+    }
+
+    /** Don't wait for the answer any more: move to the next step immediately. */
+    function skipWait() {
+      if (state.running) state.skipWait = true;
     }
 
     return {
@@ -326,6 +493,7 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
       pause,
       resume,
       stop,
+      skipWait,
       isRunning: () => state.running,
       isPaused: () => state.paused,
       current: () => ({ index: state.stepIndex, total: state.stepTotal }),

@@ -44,16 +44,29 @@ function makePage({ answerMs = 260, neverFinish = false } = {}) {
 
   page.input.attrs.contenteditable = 'true';
 
+  // ChatGPT's composer button is ONE element that changes label: it reads
+  // "send" while idle and "stop" while generating.
+  page.sendBtn.attrs['data-testid'] = 'send-button';
+  page.sendBtn.attrs['aria-label'] = 'Send message';
+
   page.sendBtn.onClick = () => {
     page.sends += 1;
     page.input.innerText = '';
     page.stopBtn = new FakeEl('button');       // generation started
+    page.stopBtn.attrs['data-testid'] = 'stop-button';
+    page.stopBtn.attrs['aria-label'] = 'Stop generating';
+    page.sendBtn.attrs['data-testid'] = 'stop-button';
+    page.sendBtn.attrs['aria-label'] = 'Stop generating';
     page.last.innerText = '';
 
     setTimeout(() => { page.last.innerText = 'partial answer'; }, answerMs / 2);
     setTimeout(() => {
       page.last.innerText = 'final answer';
-      if (!neverFinish) page.stopBtn = null;   // generation finished
+      if (!neverFinish) {
+        page.stopBtn = null;                   // generation finished
+        page.sendBtn.attrs['data-testid'] = 'send-button';
+        page.sendBtn.attrs['aria-label'] = 'Send message';
+      }
     }, answerMs);
   };
 
@@ -99,7 +112,16 @@ function runCase({ answerMs, neverFinish, steps = 2, options = {} }) {
 
     runner.run({
       steps: series,
-      options: { settleMs: 120, stepTimeoutMs: 2000, autoSend: true, waitForReply: true, ...options },
+      options: {
+        settleMs: 120,
+        stepTimeoutMs: 2000,
+        autoSend: true,
+        waitForReply: true,
+        sendReadyMs: 900,
+        startMs: 1500,
+        retryStartMs: 800,
+        ...options,
+      },
       onEvent: (e) => events.push(e),
     }).then((result) => {
       resolve({ page, events, result, inserted, runner });

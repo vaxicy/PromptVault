@@ -47,7 +47,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         scratchRowPlaceholder: '这一条要发的内容…',
         scratchNewRow: '＋ 添加一条',
         scratchList: '执行清单',
-        scratchBack: '返回',
+        back: '返回',
+        skip: '立即下一步',
+        detail: '详情',
+        detailText: '这一条的内容（可编辑）',
+        detailOpen: '点开查看全文',
+        missing: '（提示词已删除）',
         scratchDone: '临时清单已完成（已清空）',
       },
       en: {
@@ -83,7 +88,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         scratchRowPlaceholder: 'What this step should send…',
         scratchNewRow: '+ Add a line',
         scratchList: 'Run list',
-        scratchBack: 'Back',
+        back: 'Back',
+        skip: 'Next now',
+        detail: 'Detail',
+        detailText: 'This line (editable)',
+        detailOpen: 'Tap to see the whole prompt',
+        missing: '(prompt deleted)',
         scratchDone: 'Scratch list finished (cleared)',
       },
     };
@@ -107,6 +117,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       prompts: new Map(),
       picked: '',
       scratch: [],         // temporary list: [{ promptId } | { text }]
+      detailIndex: null,   // which scratch entry the detail view shows
+      canSkip: false,      // the run is waiting for a reply
       scratchQuery: '',
       runKind: 'series',   // 'series' | 'scratch'
       runTitle: '',
@@ -148,6 +160,33 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         padding: 10px 12px; border-bottom: 1px solid #eee; font-size: 13px; font-weight: 600;
       }
       .pv-x { border: none; background: none; font-size: 18px; line-height: 1; cursor: pointer; color: #888; }
+      .pv-back {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 22px; height: 22px; padding: 0; border: none; background: none;
+        color: #888; font-size: 15px; line-height: 1; cursor: pointer; font-family: inherit;
+      }
+      .pv-back:hover { color: #111; }
+      .pv-back.is-off { visibility: hidden; }
+      .pv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .pv-detail-title { font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+      .pv-detail-body {
+        margin: 0; padding: 8px; max-height: 320px; overflow: auto;
+        border: 1px solid #eee; border-radius: 6px; background: rgba(128,128,128,0.06);
+        font-family: inherit; font-size: 11px; line-height: 1.55;
+        white-space: pre-wrap; word-break: break-word;
+        scrollbar-width: none; -ms-overflow-style: none;
+      }
+      .pv-detail-body::-webkit-scrollbar { width: 0; height: 0; }
+      .pv-detail-edit {
+        width: 100%; padding: 8px; box-sizing: border-box;
+        border: 1px solid #ddd; border-radius: 6px; background: #fff; color: #111;
+        font-family: inherit; font-size: 11px; line-height: 1.55;
+        resize: vertical; overflow: auto;
+        scrollbar-width: none; -ms-overflow-style: none;
+      }
+      .pv-detail-edit::-webkit-scrollbar { width: 0; height: 0; }
+      .pv-srow-title[data-action] { cursor: pointer; }
+      .pv-srow-title[data-action]:hover { text-decoration: underline; }
       .pv-body { padding: 8px; overflow-y: auto; }
       .pv-row {
         display: flex; width: 100%; align-items: center; justify-content: space-between;
@@ -162,12 +201,19 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-empty span { display: block; margin-top: 6px; font-size: 11px; color: #aaa; }
       .pv-scratch-row { cursor: default; align-items: center; }
       .pv-mini {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 22px; height: 22px; padding: 0;
         border: 1px solid #ddd; background: #fff; color: #111; border-radius: 6px;
-        font-size: 11px; padding: 2px 7px; cursor: pointer; font-family: inherit;
+        font-size: 11px; line-height: 1; cursor: pointer; font-family: inherit;
       }
       .pv-mini:hover { border-color: #111; }
       .pv-sub { margin: 8px 0 4px; font-size: 10px; color: #999; }
-      .pv-slist { max-height: 150px; overflow-y: auto; }
+      /* Scrolls without any visible bar */
+      .pv-slist {
+        max-height: 150px; overflow-y: auto;
+        scrollbar-width: none; -ms-overflow-style: none;
+      }
+      .pv-slist::-webkit-scrollbar { width: 0; height: 0; }
       .pv-srow {
         display: flex; align-items: flex-start; gap: 4px; padding: 3px 4px;
         border: 1px solid #eee; border-radius: 6px; margin-bottom: 4px; font-size: 11px;
@@ -208,6 +254,9 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         .pv-status { color: #ddd; }
         .pv-mini { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
         .pv-srow { border-color: #2c2c2c; }
+        .pv-back:hover, .pv-x:hover { color: #f2f2f2; }
+        .pv-detail-body { border-color: #2c2c2c; background: #232323; }
+        .pv-detail-edit { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
       }
     `;
 
@@ -253,25 +302,37 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       return missing;
     }
 
+    /** Header (title + back affordance) is shared by every view. */
+    function syncHeader(title, showBack) {
+      const titleEl = root.querySelector('.pv-title');
+      if (titleEl) titleEl.textContent = title;
+      const backEl = root.querySelector('.pv-back');
+      if (backEl) backEl.classList.toggle('is-off', !showBack);
+    }
+
     function renderList() {
       state.view = 'list';
+      syncHeader(T('title'), false);
 
-      // A filled scratch list always sits on top — it is one tap away from use
-      const scratchRow = state.scratch.length
+      const hasScratch = state.scratch.length > 0;
+      const scratchRow = hasScratch
         ? `<div class="pv-row pv-scratch-row">
-             <b>${escapeHtml(T('scratch'))} · ${state.scratch.length}</b>
+             <b data-action="scratch-open">${escapeHtml(T('scratch'))} · ${state.scratch.length}</b>
              <button class="pv-mini" data-action="scratch-run-saved">${escapeHtml(T('start'))}</button>
            </div>`
         : '';
 
-      const rows = state.series.length
-        ? state.series.map(series => `
+      let rows = '';
+      if (state.series.length) {
+        rows = state.series.map(series => `
             <button class="pv-row${series.id === state.picked ? ' is-picked' : ''}"
                     data-action="pick" data-id="${escapeHtml(series.id)}">
               <b>${escapeHtml(series.name)}</b>
               <span>${escapeHtml(T('steps', (series.steps || []).length))}</span>
-            </button>`).join('')
-        : `<div class="pv-empty">${escapeHtml(T('empty'))}<span>${escapeHtml(T('emptyHint'))}</span></div>`;
+            </button>`).join('');
+      } else if (!hasScratch) {
+        rows = `<div class="pv-empty">${escapeHtml(T('empty'))}<span>${escapeHtml(T('emptyHint'))}</span></div>`;
+      }
 
       body.innerHTML = scratchRow + rows;
 
@@ -298,13 +359,15 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         ${warn}
         <div class="pv-actions">
           <button class="pv-btn" data-action="scratch-open">${escapeHtml(T('scratchNew'))}</button>
-          <button class="pv-btn primary" data-action="start" ${state.picked ? '' : 'disabled'}>${escapeHtml(T('start'))}</button>
+          ${picked ? `<button class="pv-btn primary" data-action="start">${escapeHtml(T('start'))}</button>` : ''}
         </div>`;
     }
 
     /** The temporary list: hand-written lines, edited in place. */
     function renderScratch() {
       state.view = 'scratch';
+      state.detailIndex = null;
+      syncHeader(T('scratch'), true);
 
       const tools = (index) => `
         <span class="pv-srow-tools">
@@ -327,7 +390,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
             const label = prompt ? prompt.title : '—';
             return `<div class="pv-srow">
               <span class="pv-srow-idx">${index + 1}</span>
-              <span class="pv-srow-title" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
+              <span class="pv-srow-title" data-action="scratch-open-item" data-index="${index}"
+                    title="${escapeHtml(T('detailOpen'))}">${escapeHtml(label)}</span>
               ${tools(index)}
             </div>`;
           }).join('')
@@ -340,14 +404,45 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       foot.innerHTML = `
         <button class="pv-btn" data-action="scratch-new">${escapeHtml(T('scratchNewRow'))}</button>
         <div class="pv-actions">
-          <button class="pv-btn" data-action="scratch-back">${escapeHtml(T('scratchBack'))}</button>
+          <button class="pv-btn" data-action="back">${escapeHtml(T('back'))}</button>
           <button class="pv-btn primary" data-action="scratch-start"
                   ${scratchUsable() ? '' : 'disabled'}>${escapeHtml(T('start'))}</button>
         </div>`;
 
-      const listEl = body.querySelector('.pv-slist');
-      if (listEl && window.PromptVaultScrollbars) window.PromptVaultScrollbars.attach(listEl).refresh();
       body.querySelectorAll('.pv-srow-edit').forEach(growPanelTextarea);
+    }
+
+    /** Read (and edit, for hand-written lines) one entry in full. */
+    function renderDetail() {
+      state.view = 'detail';
+      const item = state.scratch[state.detailIndex];
+      if (!item) {
+        renderScratch();
+        return;
+      }
+      syncHeader(T('detail'), true);
+
+      if (typeof item.text === 'string') {
+        body.innerHTML = `
+          <div class="pv-detail-title">${escapeHtml(T('detailText'))}</div>
+          <textarea class="pv-detail-edit" data-detail-index="${state.detailIndex}"
+                    placeholder="${escapeHtml(T('scratchRowPlaceholder'))}">${escapeHtml(item.text)}</textarea>`;
+        const area = body.querySelector('.pv-detail-edit');
+        if (area) {
+          area.style.height = Math.min(320, Math.max(96, area.scrollHeight)) + 'px';
+          area.focus();
+        }
+      } else {
+        const prompt = state.prompts.get(item.promptId);
+        body.innerHTML = `
+          <div class="pv-detail-title">${escapeHtml(prompt ? prompt.title : T('missing'))}</div>
+          <pre class="pv-detail-body">${escapeHtml(prompt ? prompt.content : '')}</pre>`;
+      }
+
+      foot.innerHTML = `
+        <div class="pv-actions">
+          <button class="pv-btn" data-action="back">${escapeHtml(T('back'))}</button>
+        </div>`;
     }
 
     function growPanelTextarea(el) {
@@ -366,20 +461,28 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
     function renderRun() {
       state.view = 'run';
-      body.innerHTML = `${state.runTitle ? `<div class="pv-run-title">${escapeHtml(state.runTitle)}</div>` : ''}
-        <div class="pv-status">${escapeHtml(state.status)}</div>`;
+      syncHeader(state.runTitle || T('title'), false);
+      body.innerHTML = `<div class="pv-status">${escapeHtml(state.status)}</div>`;
+
+      const pauseLabel = state.paused ? T('resume') : T('pause');
       foot.innerHTML = `
         <div class="pv-progress">${escapeHtml(state.progress)}</div>
         <div class="pv-actions">
           ${state.canPause
-            ? `<button class="pv-btn" data-action="toggle-pause">${escapeHtml(state.paused ? T('resume') : T('pause'))}</button>`
+            ? `<button class="pv-btn" data-action="toggle-pause">${escapeHtml(pauseLabel)}</button>`
+            : `<button class="pv-btn" data-action="back-to-list">${escapeHtml(T('back'))}</button>`}
+          ${state.canPause && state.canSkip
+            ? `<button class="pv-btn" data-action="skip-wait">${escapeHtml(T('skip'))}</button>`
             : ''}
-          <button class="pv-btn" data-action="stop">${escapeHtml(T('stop'))}</button>
+          ${state.canPause
+            ? `<button class="pv-btn" data-action="stop">${escapeHtml(T('stop'))}</button>`
+            : ''}
         </div>`;
     }
 
     function render() {
       if (state.view === 'run') renderRun();
+      else if (state.view === 'detail') renderDetail();
       else if (state.view === 'scratch') renderScratch();
       else renderList();
     }
@@ -523,13 +626,16 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
             wait: T('phaseWait'),
             pause: T('phasePause'),
           }[event.phase] || '';
+          state.canSkip = event.phase === 'wait';
           setRunStatus(phase, progress);
           break;
         }
         case 'step-done':
+          state.canSkip = false;
           setRunStatus(T('stepDone'), progress);
           break;
         case 'done':
+          state.canSkip = false;
           state.canPause = false;
           // A scratch list is used once: clear it so the next run starts fresh
           if (state.runKind === 'scratch') {
@@ -541,10 +647,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           }
           break;
         case 'stopped':
+          state.canSkip = false;
           state.canPause = false;
           setRunStatus(T('stopped'), '');
           break;
         case 'error': {
+          state.canSkip = false;
           state.canPause = false;
           const message = {
             'insert-failed': T('errInsert'),
@@ -589,8 +697,30 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         loadData().then(() => renderScratch());
         return;
       }
-      if (action === 'scratch-back') {
+      if (action === 'back') {
+        // One level up: detail → scratch, scratch → list
+        if (state.view === 'detail') {
+          state.detailIndex = null;
+          renderScratch();
+          return;
+        }
+        if (state.view === 'scratch') loadData().then(() => renderList());
+        return;
+      }
+      if (action === 'back-to-list') {
+        if (runner && runner.isRunning()) return;
         loadData().then(() => renderList());
+        return;
+      }
+      if (action === 'scratch-open-item') {
+        const index = Number(target.dataset.index);
+        if (!Number.isInteger(index)) return;
+        state.detailIndex = index;
+        renderDetail();
+        return;
+      }
+      if (action === 'skip-wait') {
+        if (runner) runner.skipWait();
         return;
       }
       if (action === 'scratch-new') {
@@ -755,8 +885,11 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       panel = el('div', 'pv-panel hidden');
       panel.innerHTML = `
-        <div class="pv-head"><span>${escapeHtml(T('title'))}</span>
-          <button class="pv-x" data-action="close">&times;</button></div>`;
+        <div class="pv-head">
+          <button class="pv-back is-off" data-action="back">&#8592;</button>
+          <span class="pv-title">${escapeHtml(T('title'))}</span>
+          <button class="pv-x" data-action="close">&times;</button>
+        </div>`;
 
       body = el('div', 'pv-body');
       foot = el('div', 'pv-foot');
@@ -784,14 +917,16 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         }
       });
 
-      // Editing a scratch line writes straight back to storage (debounced)
+      // Editing a scratch line (inline or in the detail view) writes back to
+      // storage, debounced.
       root.addEventListener('input', (e) => {
-        const area = e.target.closest('.pv-srow-edit');
-        if (!area) return;
-        const index = Number(area.dataset.textIndex);
+        const inline = e.target.closest('.pv-srow-edit');
+        const detail = e.target.closest('.pv-detail-edit');
+        if (!inline && !detail) return;
+        const index = Number(inline ? inline.dataset.textIndex : detail.dataset.detailIndex);
         if (!Number.isInteger(index) || !state.scratch[index]) return;
-        state.scratch[index].text = area.value;
-        growPanelTextarea(area);
+        state.scratch[index].text = (inline || detail).value;
+        if (inline) growPanelTextarea(inline);
         persistScratchSoon();
       });
 

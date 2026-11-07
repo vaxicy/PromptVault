@@ -320,6 +320,36 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
   }
 
   /**
+   * Awaitable version of clickSendButtonWhenReady: polls until the composer's
+   * send button is actually clickable (React re-enables it a tick later) and
+   * clicks it. Resolves true when a click was issued.
+   *
+   * The series runner uses this too — a single synchronous lookup misses the
+   * button on the current ChatGPT markup.
+   */
+  function sendWhenReady(timeout = 3000, interval = 100) {
+    return new Promise((resolve) => {
+      const startedAt = Date.now();
+
+      const attempt = () => {
+        const button = findSendButton();
+        if (button) {
+          button.click();
+          resolve(true);
+          return;
+        }
+        if (Date.now() - startedAt >= timeout) {
+          resolve(false);
+          return;
+        }
+        setTimeout(attempt, interval);
+      };
+
+      attempt();
+    });
+  }
+
+  /**
    * Read the opt-in flag and trigger the auto-send. Never throws: a failed
    * auto-send must not break the insert that already succeeded.
    */
@@ -420,6 +450,8 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
   // Public API
   return {
     insertText,
+    sendWhenReady,
+    findSendButton,
     getActiveElement,
     findVisibleInput,
     copyToClipboard,
