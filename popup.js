@@ -4015,7 +4015,6 @@
     const runBtn = document.getElementById('btn-scratch-run');
     if (runBtn) runBtn.disabled = !scratchUsableItems().length;
 
-    if (window.PromptVaultScrollbars) window.PromptVaultScrollbars.attach(list).refresh();
   }
 
   let scratchSaveTimer = null;
@@ -4090,7 +4089,6 @@
           </button>`).join('')
       : `<p class="series-edit-empty">${escapeHtml(i18n.t('series_no_match'))}</p>`;
 
-    if (window.PromptVaultScrollbars) window.PromptVaultScrollbars.attach(list).refresh();
   }
 
   /** Hand the list to the in-page panel, which runs it right away. */

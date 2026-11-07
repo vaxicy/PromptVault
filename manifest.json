@@ -24,7 +24,6 @@
         "storage.js",
         "universal-insert.js",
         "series-runner.js",
-        "scroll-bars.js",
         "insert-panel.js",
         "content.js"
       ],
