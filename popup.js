@@ -5085,6 +5085,8 @@
     if (autoPanelWait) autoPanelWait.checked = automation.waitForReply !== false;
     const autoClear = document.getElementById('setting-auto-clear');
     if (autoClear) autoClear.checked = automation.clearScratchAfterRun !== false;
+    const autoSaveBox = document.getElementById('setting-scratch-autosave');
+    if (autoSaveBox) autoSaveBox.checked = automation.scratchAutoSave !== false;
     const countBox = document.getElementById('setting-scratch-count');
     if (countBox) countBox.checked = automation.showScratchCount !== false;
     const autoInc = document.getElementById('setting-auto-increment');
@@ -5135,6 +5137,7 @@
       clearScratchAfterRun: document.getElementById('setting-auto-clear')?.checked ?? true,
       autoIncrementCopy: document.getElementById('setting-auto-increment')?.checked ?? true,
       showScratchCount: document.getElementById('setting-scratch-count')?.checked ?? true,
+      scratchAutoSave: document.getElementById('setting-scratch-autosave')?.checked ?? true,
       stepTimeoutMin: Number(document.getElementById('setting-step-timeout')?.value) || 3,
       injectMode: document.getElementById('setting-inject-mode')?.value === 'chatgpt' ? 'chatgpt' : 'all',
     };

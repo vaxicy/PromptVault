@@ -76,6 +76,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         clear: '清空',
         deleteScratch: '删除清单',
         scratchRename: '重命名清单',
+        discard: '不保存',
+        save: '保存',
         deleteConfirm: '确认删除',
         deleteConfirmHint: '再点一次清空整个清单',
         skip: '立即下一步',
@@ -121,6 +123,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         clear: 'Clear',
         deleteScratch: 'Delete list',
         scratchRename: 'Rename list',
+        discard: 'Discard',
+        save: 'Save',
         deleteConfirm: 'Confirm',
         deleteConfirmHint: 'Tap again to clear the whole list',
         skip: 'Next now',
@@ -171,6 +175,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         injectMode: 'all',   // 'all' | 'chatgpt'
         autoIncrementCopy: true,
         showScratchCount: true,
+        scratchAutoSave: true,
       },
       autoSend: true,
       waitReply: true,
@@ -390,6 +395,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         injectMode: a.injectMode === 'chatgpt' ? 'chatgpt' : 'all',
         autoIncrementCopy: a.autoIncrementCopy !== false,
         showScratchCount: a.showScratchCount !== false,
+        scratchAutoSave: a.scratchAutoSave !== false,
       };
       isChatGptHost = isChatGptPage();
       canAutoSend = isChatGptHost;
@@ -586,10 +592,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         </div>
         <div class="pv-slist">${rows}</div>`;
 
+      const manual = !state.automation.scratchAutoSave;
       foot.innerHTML = `
         <button class="pv-add-line" data-action="scratch-new">${escapeHtml(T('scratchNewRow'))}</button>
         <div class="pv-actions">
-          <button class="pv-btn" data-action="back">${escapeHtml(T('back'))}</button>
+          ${manual
+            ? `<button class="pv-btn" data-action="scratch-discard">${escapeHtml(T('discard'))}</button>
+               <button class="pv-btn" data-action="scratch-save">${escapeHtml(T('save'))}</button>`
+            : `<button class="pv-btn" data-action="back">${escapeHtml(T('back'))}</button>`}
           <button class="pv-btn primary" data-action="scratch-start"
                   ${scratchUsable() ? '' : 'disabled'}>${escapeHtml(T('start'))}</button>
         </div>`;
@@ -718,6 +728,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
     function persistScratch() {
       scratchDirty = false;
+      // An empty list has no name: keeping it would resurface a stale title
+      // the next time an empty list is opened.
+      if (!state.scratch.length && state.scratchName) {
+        state.scratchName = '';
+        try { Storage.saveScratchName(''); } catch (err) { /* ignore */ }
+      }
       try {
         Storage.saveScratchRun(state.scratch);
       } catch (err) {
@@ -725,8 +741,27 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
     }
 
+    /** Write now in auto mode; in manual mode just remember there are edits. */
+    function commitScratch() {
+      if (state.automation.scratchAutoSave) persistScratch();
+      else scratchDirty = true;
+    }
+
+    /** Throw away unsaved edits and take the stored list again. */
+    async function discardScratch() {
+      if (scratchSaveTimer) {
+        clearTimeout(scratchSaveTimer);
+        scratchSaveTimer = null;
+      }
+      scratchDirty = false;
+      const [items, name] = await Promise.all([Storage.getScratchRun(), Storage.getScratchName()]);
+      state.scratch = items;
+      state.scratchName = name;
+    }
+
     function persistScratchSoon() {
       scratchDirty = true;
+      if (!state.automation.scratchAutoSave) return;   // manual: wait for 「保存」
       if (scratchSaveTimer) clearTimeout(scratchSaveTimer);
       scratchSaveTimer = setTimeout(() => {
         scratchSaveTimer = null;
@@ -916,7 +951,11 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       if (action === 'scratch-open') {
         if (runner && runner.isRunning()) return;
         panel.classList.remove('hidden');
-        loadData().then(() => renderScratch());
+        // Manual mode: reopening always starts from what was saved
+        const ready = state.automation.scratchAutoSave
+          ? loadData()
+          : discardScratch();
+        ready.then(() => renderScratch());
         return;
       }
       if (action === 'back') {
@@ -927,8 +966,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           return;
         }
         if (state.view === 'scratch') {
-          flushScratch();
-          renderList();
+          if (state.automation.scratchAutoSave) {
+            flushScratch();
+            renderList();
+          } else {
+            discardScratch().then(() => renderList());
+          }
         }
         return;
       }
@@ -950,7 +993,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
       if (action === 'scratch-new') {
         state.scratch.push({ text: '' });
-        persistScratch();
+        commitScratch();
         renderScratch();
         // Focus the row that was just added
         const inputs = body.querySelectorAll('.pv-srow-edit');
@@ -977,7 +1020,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           copy = { promptId: item.promptId };
         }
         state.scratch.splice(i + 1, 0, copy);
-        persistScratch();
+        commitScratch();
         renderScratch();
         const next = body.querySelector(`.pv-srow-edit[data-text-index="${i + 1}"]`);
         if (next) {
@@ -989,7 +1032,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
       if (action === 'scratch-remove') {
         state.scratch.splice(Number(target.dataset.index), 1);
-        persistScratch();
+        commitScratch();
         renderScratch();
         return;
       }
@@ -1000,15 +1043,24 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         const moved = state.scratch[i];
         state.scratch[i] = state.scratch[j];
         state.scratch[j] = moved;
-        persistScratch();
+        commitScratch();
         renderScratch();
         return;
       }
       if (action === 'scratch-clear') {
         state.scratch = [];
         state.scratchConfirm = false;
-        persistScratch();
+        persistScratch();   // 清空 is explicit: always write
         renderScratch();
+        return;
+      }
+      if (action === 'scratch-save') {
+        flushScratch();
+        renderList();
+        return;
+      }
+      if (action === 'scratch-discard') {
+        discardScratch().then(() => renderList());
         return;
       }
       if (action === 'scratch-rename') {
@@ -1052,7 +1104,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         return;
       }
       if (action === 'close') {
-        flushScratch();
+        if (state.automation.scratchAutoSave) flushScratch();
+        else if (scratchDirty) discardScratch();
         panel.classList.add('hidden');
         return;
       }
