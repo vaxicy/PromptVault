@@ -10,9 +10,31 @@
 if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self) {
   window.PromptVaultPanel = (() => {
     const VAR_RE = /\{\{\s*([^{}]+?)\s*\}\}/g;
-    const CHATGPT_RE = /(^|\.)chatgpt\.com$|(^|\.)chat\.openai\.com$/;
-    const isChatGptHost = CHATGPT_RE.test(location.hostname || '');
-const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
+    const CHATGPT_HOST_RE = /(chatgpt\.com|chat\.openai\.com|openai\.com)$/i;
+
+    /**
+     * Is this a ChatGPT page?
+     *
+     * The hostname alone is not reliable: the same UI also shows up behind
+     * proxies and regional domains, and there the DOM is the only signal.
+     * Checked again on every mount, not just once at script load.
+     */
+    function isChatGptPage() {
+      try {
+        const host = String(location.hostname || '').toLowerCase();
+        if (CHATGPT_HOST_RE.test(host)) return true;
+        if (host.includes('chatgpt') || host.includes('openai')) return true;
+        // ChatGPT's composer / conversation turns — works on mirrors too
+        return Boolean(document.querySelector(
+          '#prompt-textarea, [data-message-author-role], [data-testid^="conversation-turn"]'
+        ));
+      } catch (e) {
+        return false;
+      }
+    }
+
+    let isChatGptHost = isChatGptPage();
+    let canAutoSend = isChatGptHost;   // same check, clearer name for the UI
 
     const STR = {
       zh: {
@@ -345,8 +367,13 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
         stepTimeoutMin: Number(a.stepTimeoutMin) || 3,
         injectMode: a.injectMode === 'chatgpt' ? 'chatgpt' : 'all',
       };
+      isChatGptHost = isChatGptPage();
+      canAutoSend = isChatGptHost;
       state.autoSend = canAutoSend && state.automation.autoSend;
       state.waitReply = state.automation.waitForReply;
+      if (!canAutoSend) {
+        console.info('[PromptVault] auto-send unavailable on', location.hostname || location.href);
+      }
       return state.automation;
     }
 
@@ -994,6 +1021,16 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
       await loadAutomation();
       if (!state.automation.panel) return;   // disabled in Settings
       if (state.automation.injectMode === 'chatgpt' && !isChatGptHost) return;
+
+      // The composer may render a moment after the extension boots: re-check
+      // once so auto-send is not permanently disabled on a slow page.
+      setTimeout(() => {
+        if (canAutoSend || !isChatGptPage()) return;
+        canAutoSend = true;
+        isChatGptHost = true;
+        state.autoSend = state.automation.autoSend;
+        if (panel && !panel.classList.contains('hidden') && state.view === 'list') renderList();
+      }, 1500);
       host = document.createElement('div');
       host.id = 'promptvault-panel-host';
       host.style.all = 'initial';
