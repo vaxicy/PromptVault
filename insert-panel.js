@@ -227,7 +227,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       /* One style for every header glyph (back / close) */
       .pv-panel.is-dragging .pv-head { cursor: grabbing; }
       .pv-tip {
-        position: fixed; z-index: 2147483001; max-width: 240px; padding: 5px 8px;
+        position: fixed; z-index: 2147483600; max-width: 240px; padding: 5px 8px;
         border-radius: 6px; background: rgba(20,20,20,.96); color: #fff;
         font-size: 11px; line-height: 1.45; font-weight: 400;
         box-shadow: 0 6px 18px rgba(0,0,0,.28); pointer-events: none;
@@ -1357,6 +1357,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
 
       root.appendChild(ball);
+      root.appendChild(tip);   // last child: never painted under the panel
       document.documentElement.appendChild(host);
 
       root.addEventListener('click', (e) => {
