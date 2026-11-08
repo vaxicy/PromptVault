@@ -150,6 +150,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       scratch: [],         // temporary list: [{ promptId } | { text }]
       detailIndex: null,   // which scratch entry the detail view shows
       canSkip: false,      // the run is waiting for a reply
+      stepSource: [],      // step index → the scratch entry it came from
       scratchConfirm: false, // first tap on the list row's delete
       scratchQuery: '',
       runKind: 'series',   // 'series' | 'scratch'
@@ -668,17 +669,24 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       const prompts = new Map((await Storage.getPrompts()).map(p => [p.id, p]));
       const steps = [];
+      // Which scratch entry each step came from: a deleted prompt is skipped,
+      // so the two indexes drift apart — remember the source explicitly and
+      // consume items by identity (never by position).
+      const stepSource = [];
       for (const entry of entries) {
         if (entry && entry.promptId) {
           const prompt = prompts.get(entry.promptId);
           if (!prompt) continue;
           const values = await Storage.getVariableValues(prompt.id);
           steps.push({ title: prompt.title, content: applyVars(prompt.content, values) });
+          stepSource.push(entry);
         } else if (entry && entry.text) {
           steps.push({ title: entry.text.slice(0, 24), content: entry.text });
+          stepSource.push(entry);
         }
       }
       if (!steps.length) return;
+      state.stepSource = stepSource;
 
       // Focus must leave the panel, otherwise the editor never gets it back
       try { if (root && root.activeElement) root.activeElement.blur(); } catch (e) { /* ignore */ }
@@ -697,6 +705,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       });
 
       state.canPause = false;
+      state.stepSource = [];
       state.runKind = 'series';
       state.runTitle = '';
     }
@@ -756,10 +765,20 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           setRunStatus(phase, progress);
           break;
         }
-        case 'step-done':
+        case 'step-done': {
           state.canSkip = false;
+          // Used once, gone once: drop the finished line right away
+          if (state.runKind === 'scratch') {
+            const source = state.stepSource[index];
+            const at = source ? state.scratch.indexOf(source) : -1;
+            if (at !== -1) {
+              state.scratch.splice(at, 1);
+              persistScratch();
+            }
+          }
           setRunStatus(T('stepDone'), progress);
           break;
+        }
         case 'done':
           state.canSkip = false;
           state.canPause = false;
