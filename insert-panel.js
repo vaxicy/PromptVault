@@ -76,6 +76,9 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         clear: '清空',
         deleteScratch: '删除清单',
         scratchRename: '重命名清单',
+        scratchRowHint: '点击进入，添加或编辑条目',
+        scratchNewHint: '打开临时清单，添加或编辑条目',
+        scratchRunHint: '按顺序执行这个清单',
         discardHint: '不保存并返回',
         save: '保存',
         deleteConfirm: '确认删除',
@@ -123,6 +126,9 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         clear: 'Clear',
         deleteScratch: 'Delete list',
         scratchRename: 'Rename list',
+        scratchRowHint: 'Click to open and edit the lines',
+        scratchNewHint: 'Open the scratch list and edit the lines',
+        scratchRunHint: 'Run this list in order',
         discardHint: 'Discard and go back',
         save: 'Save',
         deleteConfirm: 'Confirm',
@@ -308,6 +314,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-del { color: #999; }
       .pv-del:hover { color: #111; }
       .pv-row-tools { display: flex; align-items: center; gap: 6px; }
+      .pv-scratch-name { cursor: pointer; }
+      .pv-scratch-name:hover { text-decoration: underline; }
       .pv-name-input {
         flex: 1; min-width: 0; padding: 2px 6px; border: 1px solid #ddd; border-radius: 6px;
         background: #fff; color: #111; font-family: inherit; font-size: 12px; font-weight: 600;
@@ -481,9 +489,11 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
                ? `<input class="pv-name-input" data-role="scratch-name" maxlength="20"
                          value="${escapeHtml(state.scratchName)}"
                          placeholder="${escapeHtml(T('scratch'))}">`
-               : `<b data-action="scratch-open">${escapeHtml(scratchLabel)}</b>`}
+               : `<b class="pv-scratch-name" data-action="scratch-open"
+                      title="${escapeHtml(T('scratchRowHint'))}">${escapeHtml(scratchLabel)}</b>`}
              <span class="pv-row-tools">
-               <button class="pv-row-btn" data-action="scratch-run-saved">${escapeHtml(T('start'))}</button>
+               <button class="pv-row-btn" data-action="scratch-run-saved"
+                       title="${escapeHtml(T('scratchRunHint'))}">${escapeHtml(T('start'))}</button>
                <button class="pv-mini" data-action="scratch-rename"
                        title="${escapeHtml(T('scratchRename'))}">${ICONS.edit}</button>
                <button class="pv-mini pv-row-del${state.scratchConfirm ? ' is-confirming' : ''}"
@@ -544,7 +554,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       foot.innerHTML = `
         ${warn}
         <div class="pv-actions">
-          <button class="pv-btn" data-action="scratch-open">${escapeHtml(T('scratchNew'))}</button>
+          <button class="pv-btn" data-action="scratch-open"
+                  title="${escapeHtml(T('scratchNewHint'))}">${escapeHtml(T('scratchNew'))}</button>
           ${picked ? `<button class="pv-btn primary" data-action="start">${escapeHtml(T('start'))}</button>` : ''}
         </div>`;
     }
