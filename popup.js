@@ -482,7 +482,12 @@
         const i = Number(dupBtn.dataset.dupIndex);
         const item = scratchItems[i];
         if (!item) return;
-        const copy = typeof item.text === 'string' ? { text: item.text } : { promptId: item.promptId };
+        let copy;
+        if (typeof item.text === 'string') {
+          copy = { text: scratchAutoInc ? Storage.bumpTrailingNumber(item.text) : item.text };
+        } else {
+          copy = { promptId: item.promptId };
+        }
         scratchItems.splice(i + 1, 0, copy);
         renderScratch();
         await commitScratch();
@@ -3617,6 +3622,7 @@
 
   // Scratch run: a throwaway, unnamed list of prompts / raw text. Not a series.
   let scratchItems = [];         // [{ promptId } | { text }]
+  let scratchAutoInc = true;     // bump the trailing number when duplicating
   let scratchPrompts = [];       // library prompts, to render picked items
   let scratchFolders = [];
   let scratchPickerPrompts = []; // library prompts inside the picker dialog
@@ -3954,11 +3960,13 @@
   // competes with the line editor for the same input.
 
   async function openScratchModal() {
-    const [prompts, folders, items] = await Promise.all([
+    const [prompts, folders, items, settings] = await Promise.all([
       Storage.getPrompts(),
       Storage.getFolders(),
       Storage.getScratchRun(),
+      Storage.getSettings(),
     ]);
+    scratchAutoInc = !settings || !settings.automation || settings.automation.autoIncrementCopy !== false;
     scratchPrompts = prompts;
     scratchFolders = folders;
     scratchItems = items;
@@ -5074,6 +5082,8 @@
     if (autoPanelWait) autoPanelWait.checked = automation.waitForReply !== false;
     const autoClear = document.getElementById('setting-auto-clear');
     if (autoClear) autoClear.checked = automation.clearScratchAfterRun !== false;
+    const autoInc = document.getElementById('setting-auto-increment');
+    if (autoInc) autoInc.checked = automation.autoIncrementCopy !== false;
     const stepTimeout = document.getElementById('setting-step-timeout');
     if (stepTimeout) stepTimeout.value = String(automation.stepTimeoutMin || 3);
     const injectMode = document.getElementById('setting-inject-mode');
@@ -5118,6 +5128,7 @@
       autoSend: document.getElementById('setting-auto-send-panel')?.checked ?? true,
       waitForReply: document.getElementById('setting-auto-wait')?.checked ?? true,
       clearScratchAfterRun: document.getElementById('setting-auto-clear')?.checked ?? true,
+      autoIncrementCopy: document.getElementById('setting-auto-increment')?.checked ?? true,
       stepTimeoutMin: Number(document.getElementById('setting-step-timeout')?.value) || 3,
       injectMode: document.getElementById('setting-inject-mode')?.value === 'chatgpt' ? 'chatgpt' : 'all',
     };

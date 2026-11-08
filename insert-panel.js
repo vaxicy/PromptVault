@@ -165,6 +165,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         clearScratchAfterRun: true,
         stepTimeoutMin: 3,
         injectMode: 'all',   // 'all' | 'chatgpt'
+        autoIncrementCopy: true,
       },
       autoSend: true,
       waitReply: true,
@@ -376,6 +377,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         clearScratchAfterRun: a.clearScratchAfterRun !== false,
         stepTimeoutMin: Number(a.stepTimeoutMin) || 3,
         injectMode: a.injectMode === 'chatgpt' ? 'chatgpt' : 'all',
+        autoIncrementCopy: a.autoIncrementCopy !== false,
       };
       isChatGptHost = isChatGptPage();
       canAutoSend = isChatGptHost;
@@ -899,7 +901,16 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         const item = state.scratch[i];
         if (!item) return;
         // Same content one row below, so the next line can be edited in place
-        const copy = typeof item.text === 'string' ? { text: item.text } : { promptId: item.promptId };
+        // (with the trailing number bumped when that option is on)
+        let copy;
+        if (typeof item.text === 'string') {
+          const text = state.automation.autoIncrementCopy
+            ? Storage.bumpTrailingNumber(item.text)
+            : item.text;
+          copy = { text };
+        } else {
+          copy = { promptId: item.promptId };
+        }
         state.scratch.splice(i + 1, 0, copy);
         persistScratch();
         renderScratch();

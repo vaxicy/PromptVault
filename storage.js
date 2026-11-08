@@ -652,6 +652,34 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     return { ...target, steps, promptIds: flattenSteps(steps) };
   }
 
+  /**
+   * Copy helper: bump the trailing integer of a line.
+   *
+   * "给我255的" -> "给我256的", "007" -> "008" (width kept). Only the last
+   * 1–4 digit integer is touched; numbers inside a decimal ("1.2.3") or longer
+   * runs (phone numbers) are left alone. No number -> the text is unchanged.
+   */
+  function bumpTrailingNumber(text) {
+    const source = String(text == null ? '' : text);
+    const matches = [];
+    const re = /\d+/g;
+    let m;
+    while ((m = re.exec(source)) !== null) {
+      const digits = m[0];
+      if (digits.length < 1 || digits.length > 4) continue;
+      const before = source[m.index - 1];
+      const after = source[m.index + digits.length];
+      // part of a decimal -> skip
+      if (before === '.' || after === '.') continue;
+      matches.push({ start: m.index, length: digits.length, value: Number(digits) });
+    }
+    if (!matches.length) return source;
+
+    const last = matches[matches.length - 1];
+    const bumped = String(last.value + 1).padStart(last.length, '0');
+    return source.slice(0, last.start) + bumped + source.slice(last.start + last.length);
+  }
+
   // ========== Scratch run (temporary, one-off list) ==========
   //
   // A throwaway queue of prompts and/or raw text, executed once through the
@@ -1348,6 +1376,7 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     saveSeries,
     deleteSeries,
     setSeriesRunList,
+    bumpTrailingNumber,
     getScratchRun,
     saveScratchRun,
     clearScratchRun,
