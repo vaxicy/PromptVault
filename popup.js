@@ -477,6 +477,23 @@
     });
 
     document.getElementById('scratch-list')?.addEventListener('click', async (e) => {
+      const dupBtn = e.target.closest('[data-dup-index]');
+      if (dupBtn) {
+        const i = Number(dupBtn.dataset.dupIndex);
+        const item = scratchItems[i];
+        if (!item) return;
+        const copy = typeof item.text === 'string' ? { text: item.text } : { promptId: item.promptId };
+        scratchItems.splice(i + 1, 0, copy);
+        renderScratch();
+        await commitScratch();
+        const next = document.querySelector(`.scratch-row-input[data-text-index="${i + 1}"]`);
+        if (next) {
+          next.focus();
+          next.select();
+          next.scrollIntoView({ block: 'nearest' });
+        }
+        return;
+      }
       const removeBtn = e.target.closest('[data-remove-index]');
       if (removeBtn) {
         scratchItems.splice(Number(removeBtn.dataset.removeIndex), 1);
@@ -3970,6 +3987,14 @@
 
   function scratchRowActions(index) {
     return `<span class="scratch-row-actions">
+      <button type="button" class="scratch-mini" data-dup-index="${index}"
+              title="${escapeAttr(i18n.t('scratch_duplicate'))}">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+          <line x1="12" y1="5" x2="12" y2="19"></line>
+          <line x1="5" y1="12" x2="19" y2="12"></line>
+        </svg>
+      </button>
       <button type="button" class="scratch-mini" data-move-index="${index}" data-dir="-1"
               title="${escapeAttr(i18n.t('scratch_move_up'))}">↑</button>
       <button type="button" class="scratch-mini" data-move-index="${index}" data-dir="1"

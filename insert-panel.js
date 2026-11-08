@@ -69,6 +69,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         scratchEmpty: '清单是空的',
         scratchEmptyHint: '点下面的「＋ 添加一条」，直接写这一条要发的内容',
         scratchRowPlaceholder: '这一条要发的内容…',
+        scratchDuplicate: '复制这一条',
         scratchNewRow: '＋ 添加一条',
         scratchList: '执行清单',
         back: '返回',
@@ -112,6 +113,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         scratchEmpty: 'Nothing here yet',
         scratchEmptyHint: 'Press "+ Add a line" below and type what to send',
         scratchRowPlaceholder: 'What this step should send…',
+        scratchDuplicate: 'Duplicate this line',
         scratchNewRow: '+ Add a line',
         scratchList: 'Run list',
         back: 'Back',
@@ -287,7 +289,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         font-family: inherit; font-size: 11px; line-height: 1.45;
       }
       .pv-srow-edit:focus { outline: none; }
-      .pv-srow-tools { display: flex; align-items: center; gap: 2px; }
+      .pv-srow-tools { display: flex; align-items: center; gap: 4px; }
       .pv-srow.is-text .pv-srow-tools { padding-top: 2px; }
       .pv-mini svg { display: block; }
       .pv-row-tools { display: flex; align-items: center; gap: 6px; }
@@ -419,6 +421,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       up: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 14 12 8 18 14"></polyline></svg>',
       down: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 10 12 16 18 10"></polyline></svg>',
       close: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>',
+      plus: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>',
     };
 
     /** Header (title + back affordance) is shared by every view. */
@@ -489,6 +492,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       const tools = (index) => `
         <span class="pv-srow-tools">
+          <button class="pv-mini" data-action="scratch-duplicate" data-index="${index}"
+                  title="${escapeHtml(T('scratchDuplicate'))}">${ICONS.plus}</button>
           <button class="pv-mini" data-action="scratch-up" data-index="${index}">${ICONS.up}</button>
           <button class="pv-mini" data-action="scratch-down" data-index="${index}">${ICONS.down}</button>
           <button class="pv-mini" data-action="scratch-remove" data-index="${index}">${ICONS.close}</button>
@@ -872,6 +877,23 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         if (last) {
           last.focus();
           last.scrollIntoView({ block: 'nearest' });
+        }
+        return;
+      }
+      if (action === 'scratch-duplicate') {
+        const i = Number(target.dataset.index);
+        const item = state.scratch[i];
+        if (!item) return;
+        // Same content one row below, so the next line can be edited in place
+        const copy = typeof item.text === 'string' ? { text: item.text } : { promptId: item.promptId };
+        state.scratch.splice(i + 1, 0, copy);
+        persistScratch();
+        renderScratch();
+        const next = body.querySelector(`.pv-srow-edit[data-text-index="${i + 1}"]`);
+        if (next) {
+          next.focus();
+          next.select();
+          next.scrollIntoView({ block: 'nearest' });
         }
         return;
       }

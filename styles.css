@@ -3791,6 +3791,10 @@ select.pv-select-native {
   font-size: 16px;
 }
 
+.scratch-mini svg {
+  display: block;
+}
+
 .scratch-mini:hover {
   color: var(--text-primary);
 }
