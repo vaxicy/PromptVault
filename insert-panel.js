@@ -21,7 +21,7 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
         emptyHint: '在扩展的「系列」页点「＋ 执行列表」，加入后才会显示在这里',
         autoSend: '自动发送',
         waitReply: '等回复完成再发下一条',
-        manualNote: '此站点只能手动：插入后自己点发送，回复完成会自动进入下一步',
+        manualNote: '自动发送仅部分站点可用；此站点插入后请自己点发送，回复完成会自动进入下一步',
         start: '开始执行',
         pause: '暂停',
         resume: '继续',
@@ -67,7 +67,7 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
         emptyHint: 'In the extension, open Series and press "+ Run list" — only those show up here',
         autoSend: 'Send automatically',
         waitReply: 'Wait for the reply, then next',
-        manualNote: 'Manual on this site: press send yourself, the next step starts when the reply finishes',
+        manualNote: 'Auto-send is only available on some sites; here you press send yourself and the next step starts automatically',
         start: 'Start',
         pause: 'Pause',
         resume: 'Resume',
@@ -442,15 +442,16 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
       }
 
       foot.innerHTML = `
-        <label class="pv-opt${canAutoSend ? '' : ' is-off'}">
-          <input type="checkbox" data-action="opt-autosend" ${state.autoSend ? 'checked' : ''} ${canAutoSend ? '' : 'disabled'}>
-          ${escapeHtml(T('autoSend'))}
-        </label>
+        ${canAutoSend
+          ? `<label class="pv-opt">
+               <input type="checkbox" data-action="opt-autosend" ${state.autoSend ? 'checked' : ''}>
+               ${escapeHtml(T('autoSend'))}
+             </label>`
+          : `<div class="pv-note">${escapeHtml(T('manualNote'))}</div>`}
         <label class="pv-opt">
           <input type="checkbox" data-action="opt-wait" ${state.waitReply ? 'checked' : ''}>
           ${escapeHtml(T('waitReply'))}
         </label>
-        ${canAutoSend ? '' : `<div class="pv-note">${escapeHtml(T('manualNote'))}</div>`}
         ${warn}
         <div class="pv-actions">
           <button class="pv-btn" data-action="scratch-open">${escapeHtml(T('scratchNew'))}</button>
