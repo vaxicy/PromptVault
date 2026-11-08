@@ -311,7 +311,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         color: #777; font-family: inherit; font-size: 11px; cursor: pointer;
       }
       .pv-add-line:hover { color: #111; border-color: #111; }
-      .pv-foot { border-top: 1px solid #eee; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+      .pv-foot { border-top: 1px solid #eee; padding: 10px 8px; display: flex; flex-direction: column; gap: 8px; }
       .pv-note { font-size: 11px; color: #a26a00; line-height: 1.4; }
       .pv-warn { font-size: 11px; color: #a26a00; line-height: 1.4; }
       .pv-actions { display: flex; gap: 8px; }
@@ -419,11 +419,16 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
     // Glyph characters (× ↑ ↓) sit off-centre inside a square button because of
     // font metrics; small inline SVGs are geometry, so they centre exactly.
+    // One geometry for all four glyphs: 10px span inside the 24 viewBox, stroke
+    // 2 at 13px. A "+" drawn edge-to-edge reads much heavier than an arrow, so
+    // every shape is pulled in to the same optical box.
+    const ICON_SIZE = 13;
+    const ICON_ATTRS = `width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"`;
     const ICONS = {
-      up: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 14 12 8 18 14"></polyline></svg>',
-      down: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 10 12 16 18 10"></polyline></svg>',
-      close: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>',
-      plus: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>',
+      up: `<svg ${ICON_ATTRS}><polyline points="7 14.5 12 9 17 14.5"></polyline></svg>`,
+      down: `<svg ${ICON_ATTRS}><polyline points="7 9.5 12 15 17 9.5"></polyline></svg>`,
+      close: `<svg ${ICON_ATTRS}><line x1="7" y1="7" x2="17" y2="17"></line><line x1="17" y1="7" x2="7" y2="17"></line></svg>`,
+      plus: `<svg ${ICON_ATTRS}><line x1="12" y1="7" x2="12" y2="17"></line><line x1="7" y1="12" x2="17" y2="12"></line></svg>`,
     };
 
     /** Header (title + back affordance) is shared by every view. */
