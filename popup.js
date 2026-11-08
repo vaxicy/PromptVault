@@ -3990,9 +3990,9 @@
       <button type="button" class="scratch-mini" data-dup-index="${index}"
               title="${escapeAttr(i18n.t('scratch_duplicate'))}">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="2" stroke-linecap="round" aria-hidden="true">
-          <line x1="12" y1="7" x2="12" y2="17"></line>
-          <line x1="7" y1="12" x2="17" y2="12"></line>
+             stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+          <line x1="12" y1="7.5" x2="12" y2="16.5"></line>
+          <line x1="7.5" y1="12" x2="16.5" y2="12"></line>
         </svg>
       </button>
       <button type="button" class="scratch-mini" data-move-index="${index}" data-dir="-1"

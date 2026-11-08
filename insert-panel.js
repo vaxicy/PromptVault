@@ -240,7 +240,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-detail-edit::-webkit-scrollbar { width: 0; height: 0; }
       .pv-srow-title[data-action] { cursor: pointer; }
       .pv-srow-title[data-action]:hover { text-decoration: underline; }
-      .pv-body { padding: 8px; overflow-y: auto; }
+      .pv-body { padding: 8px 12px; overflow-y: auto; }
       .pv-row {
         display: flex; width: 100%; align-items: center; justify-content: space-between;
         gap: 8px; padding: 8px 10px; margin-bottom: 6px; border: 1px solid #e6e6e6;
@@ -250,7 +250,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-row:hover { border-color: #111; }
       .pv-row.is-picked { border-color: #111; box-shadow: inset 0 0 0 1px #111; }
       .pv-row span { color: #888; flex-shrink: 0; }
-      .pv-empty { padding: 12px 4px; font-size: 12px; color: #999; line-height: 1.5; }
+      .pv-empty { padding: 12px 0; font-size: 12px; color: #999; line-height: 1.5; }
       .pv-empty span { display: block; margin-top: 6px; font-size: 11px; color: #aaa; }
       .pv-scratch-row { cursor: default; align-items: center; }
       /* Wide enough for its label: .pv-mini is a fixed 22px icon square */
@@ -262,7 +262,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-row-btn:hover { border-color: #111; }
       .pv-mini {
         display: inline-flex; align-items: center; justify-content: center;
-        width: 22px; height: 22px; padding: 0;
+        width: 20px; height: 20px; padding: 0;
         border: 1px solid #ddd; background: #fff; color: #111; border-radius: 6px;
         font-size: 11px; line-height: 1; cursor: pointer; font-family: inherit;
       }
@@ -291,9 +291,11 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         font-family: inherit; font-size: 11px; line-height: 1.45;
       }
       .pv-srow-edit:focus { outline: none; }
-      .pv-srow-tools { display: flex; align-items: center; gap: 4px; }
+      .pv-srow-tools { display: flex; align-items: center; gap: 2px; }
       .pv-srow.is-text .pv-srow-tools { padding-top: 2px; }
       .pv-mini svg { display: block; }
+      .pv-del { color: #999; }
+      .pv-del:hover { color: #111; }
       .pv-row-tools { display: flex; align-items: center; gap: 6px; }
       .pv-row-del.is-confirming {
         width: auto; padding: 0 8px; border-color: #e5484d; color: #e5484d;
@@ -311,7 +313,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         color: #777; font-family: inherit; font-size: 11px; cursor: pointer;
       }
       .pv-add-line:hover { color: #111; border-color: #111; }
-      .pv-foot { border-top: 1px solid #eee; padding: 10px 8px; display: flex; flex-direction: column; gap: 8px; }
+      .pv-foot { border-top: 1px solid #eee; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
       .pv-note { font-size: 11px; color: #a26a00; line-height: 1.4; }
       .pv-warn { font-size: 11px; color: #a26a00; line-height: 1.4; }
       .pv-actions { display: flex; gap: 8px; }
@@ -422,13 +424,17 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     // One geometry for all four glyphs: 10px span inside the 24 viewBox, stroke
     // 2 at 13px. A "+" drawn edge-to-edge reads much heavier than an arrow, so
     // every shape is pulled in to the same optical box.
-    const ICON_SIZE = 13;
-    const ICON_ATTRS = `width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"`;
+    // One optical family: arrows are the reference (span 10, stroke 2).
+    // Symbols are drawn *smaller and lighter* because at equal numbers a
+    // diagonal (×) covers ~1.4x the line length of a straight stroke and reads
+    // much heavier — that is why × looked jarring before.
+    const icon = (body, width, strokeWidth) =>
+      `<svg width="${width}" height="${width}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
     const ICONS = {
-      up: `<svg ${ICON_ATTRS}><polyline points="7 14.5 12 9 17 14.5"></polyline></svg>`,
-      down: `<svg ${ICON_ATTRS}><polyline points="7 9.5 12 15 17 9.5"></polyline></svg>`,
-      close: `<svg ${ICON_ATTRS}><line x1="7" y1="7" x2="17" y2="17"></line><line x1="17" y1="7" x2="7" y2="17"></line></svg>`,
-      plus: `<svg ${ICON_ATTRS}><line x1="12" y1="7" x2="12" y2="17"></line><line x1="7" y1="12" x2="17" y2="12"></line></svg>`,
+      up: icon('<polyline points="7 14.5 12 9 17 14.5"></polyline>', 13, 2),
+      down: icon('<polyline points="7 9.5 12 15 17 9.5"></polyline>', 13, 2),
+      plus: icon('<line x1="12" y1="7.5" x2="12" y2="16.5"></line><line x1="7.5" y1="12" x2="16.5" y2="12"></line>', 13, 1.9),
+      close: icon('<line x1="7.75" y1="7.75" x2="16.25" y2="16.25"></line><line x1="16.25" y1="7.75" x2="7.75" y2="16.25"></line>', 13, 1.7),
     };
 
     /** Header (title + back affordance) is shared by every view. */
@@ -503,7 +509,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
                   title="${escapeHtml(T('scratchDuplicate'))}">${ICONS.plus}</button>
           <button class="pv-mini" data-action="scratch-up" data-index="${index}">${ICONS.up}</button>
           <button class="pv-mini" data-action="scratch-down" data-index="${index}">${ICONS.down}</button>
-          <button class="pv-mini" data-action="scratch-remove" data-index="${index}">${ICONS.close}</button>
+          <button class="pv-mini pv-del" data-action="scratch-remove" data-index="${index}">${ICONS.close}</button>
         </span>`;
 
       const rows = state.scratch.length
