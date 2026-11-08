@@ -212,7 +212,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-icon-btn:hover { background: rgba(128, 128, 128, 0.16); color: #111; }
       .pv-icon-btn.is-off { display: none; }
       .pv-icon-btn svg { display: block; }
-      .pv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .pv-title {
+        flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+        white-space: nowrap; line-height: 24px;   /* = icon height, so the text centres with them */
+      }
       .pv-detail-title { font-size: 12px; font-weight: 600; margin-bottom: 6px; }
       .pv-detail-body {
         margin: 0; padding: 8px; max-height: 320px; overflow: auto;
@@ -259,36 +262,41 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         font-size: 11px; line-height: 1; cursor: pointer; font-family: inherit;
       }
       .pv-mini:hover { border-color: #111; }
-      .pv-sub { margin: 8px 0 4px; font-size: 10px; color: #999; }
       /* Scrolls without any visible bar */
+      .pv-sub {
+        display: flex; align-items: baseline; justify-content: space-between;
+        margin: 10px 0 6px; font-size: 11px; line-height: 1; color: #999;
+      }
       .pv-slist {
         max-height: 150px; overflow-y: auto;
         scrollbar-width: none; -ms-overflow-style: none;
       }
       .pv-slist::-webkit-scrollbar { width: 0; height: 0; }
       .pv-srow {
-        display: flex; align-items: flex-start; gap: 6px; padding: 7px 10px;
+        display: flex; align-items: center; gap: 6px; padding: 7px 10px;
         border: 1px solid #eee; border-radius: 8px; margin-bottom: 6px; font-size: 11px;
       }
-      .pv-srow-idx { width: 14px; text-align: center; color: #999; flex-shrink: 0; padding-top: 4px; }
-      .pv-srow-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-top: 3px; }
+      /* A row that holds a textarea grows with the text → align to the top */
+      .pv-srow.is-text { align-items: flex-start; }
+      .pv-srow-idx { width: 16px; text-align: center; color: #999; flex-shrink: 0; line-height: 16px; }
+      .pv-srow-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 16px; }
       .pv-srow-edit {
         flex: 1; min-width: 0; min-height: 34px; padding: 3px 4px; border: none;
         background: transparent; color: inherit; resize: none; overflow: hidden;
         font-family: inherit; font-size: 11px; line-height: 1.45;
       }
       .pv-srow-edit:focus { outline: none; }
-      .pv-srow-tools { display: flex; align-items: center; gap: 2px; padding-top: 2px; }
+      .pv-srow-tools { display: flex; align-items: center; gap: 2px; }
+      .pv-srow.is-text .pv-srow-tools { padding-top: 2px; }
       .pv-mini svg { display: block; }
       .pv-row-tools { display: flex; align-items: center; gap: 6px; }
       .pv-row-del.is-confirming {
         width: auto; padding: 0 8px; border-color: #e5484d; color: #e5484d;
       }
       .pv-row-del-text { font-size: 11px; white-space: nowrap; }
-      .pv-sub { display: flex; align-items: center; justify-content: space-between; }
       .pv-sub-action {
         border: none; background: none; padding: 0; color: #999;
-        font-family: inherit; font-size: 10px; cursor: pointer;
+        font-family: inherit; font-size: 11px; line-height: 1; cursor: pointer;
       }
       .pv-sub-action:hover { color: #111; }
       .pv-run-title { font-size: 11px; color: #888; margin-bottom: 4px; }
@@ -488,7 +496,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       const rows = state.scratch.length
         ? state.scratch.map((item, index) => {
             if (typeof item.text === 'string') {
-              return `<div class="pv-srow">
+              return `<div class="pv-srow is-text">
                 <span class="pv-srow-idx">${index + 1}</span>
                 <textarea class="pv-srow-edit" rows="2" data-text-index="${index}"
                           placeholder="${escapeHtml(T('scratchRowPlaceholder'))}">${escapeHtml(item.text)}</textarea>
