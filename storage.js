@@ -652,32 +652,104 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     return { ...target, steps, promptIds: flattenSteps(steps) };
   }
 
+  // ---- Chinese numerals, only inside an ordinal (第X) ----
+  //
+  // A bare 一/二 in a sentence ("一起生成三张图") must never be touched, so the
+  // scan only accepts 第 + numeral. That keeps this safe by construction.
+
+  const CN_DIGITS = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  const CN_UNITS = { 十: 10, 百: 100 };
+
+  /** "二十三" -> 23. Returns NaN for anything that is not a clean numeral. */
+  function parseChineseNumber(text) {
+    let section = 0;
+    let digit = 0;
+    let sawDigit = false;
+    let prevWasDigit = false;
+
+    for (const ch of String(text || '')) {
+      if (Object.prototype.hasOwnProperty.call(CN_DIGITS, ch)) {
+        if (prevWasDigit) return NaN;      // "一二三" is a digit run, not a number
+        digit = CN_DIGITS[ch];
+        prevWasDigit = true;
+        sawDigit = true;
+        continue;
+      }
+      if (Object.prototype.hasOwnProperty.call(CN_UNITS, ch)) {
+        section += (digit || 1) * CN_UNITS[ch];   // "十" alone means ten
+        digit = 0;
+        prevWasDigit = false;
+        sawDigit = true;
+        continue;
+      }
+      return NaN;
+    }
+    return sawDigit ? section + digit : NaN;
+  }
+
+  /** 23 -> "二十三", 100 -> "一百", 101 -> "一百零一". */
+  function chineseNumber(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0 || n > 999) return '';
+    const numeral = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+    const hundreds = Math.floor(n / 100);
+    const tens = Math.floor((n % 100) / 10);
+    const ones = n % 10;
+
+    let out = '';
+    if (hundreds) {
+      out += numeral[hundreds] + '百';
+      if (!tens && ones) out += '零';
+    }
+    if (tens) out += (tens === 1 && !hundreds) ? '十' : numeral[tens] + '十';
+    if (ones) out += numeral[ones];
+    return out;
+  }
+
   /**
-   * Copy helper: bump the trailing integer of a line.
+   * Copy helper: bump the trailing number of a line.
    *
-   * "给我255的" -> "给我256的", "007" -> "008" (width kept). Only the last
-   * 1–4 digit integer is touched; numbers inside a decimal ("1.2.3") or longer
-   * runs (phone numbers) are left alone. No number -> the text is unchanged.
+   * "给我255的" -> "给我256的", "007" -> "008" (width kept), "第三步" -> "第四步".
+   * Numerals inside a decimal, runs longer than 4 digits, and bare Chinese
+   * numerals in normal prose are left alone; only 第X counts as an ordinal.
    */
   function bumpTrailingNumber(text) {
     const source = String(text == null ? '' : text);
-    const matches = [];
-    const re = /\d+/g;
+    const candidates = [];
+
+    // Arabic: 1–4 digit integers that are not part of a decimal
+    const arabicRe = /\d+/g;
     let m;
-    while ((m = re.exec(source)) !== null) {
+    while ((m = arabicRe.exec(source)) !== null) {
       const digits = m[0];
       if (digits.length < 1 || digits.length > 4) continue;
       const before = source[m.index - 1];
       const after = source[m.index + digits.length];
-      // part of a decimal -> skip
       if (before === '.' || after === '.') continue;
-      matches.push({ start: m.index, length: digits.length, value: Number(digits) });
+      candidates.push({ start: m.index, length: digits.length, chinese: false, value: Number(digits) });
     }
-    if (!matches.length) return source;
 
-    const last = matches[matches.length - 1];
-    const bumped = String(last.value + 1).padStart(last.length, '0');
-    return source.slice(0, last.start) + bumped + source.slice(last.start + last.length);
+    // Chinese ordinals only: 第 + numeral
+    const ordinalRe = /第([零一二两三四五六七八九十百]+)/g;
+    while ((m = ordinalRe.exec(source)) !== null) {
+      const value = parseChineseNumber(m[1]);
+      if (!Number.isFinite(value) || value <= 0) continue;
+      candidates.push({ start: m.index + 1, length: m[1].length, chinese: true, value });
+    }
+
+    if (!candidates.length) return source;
+
+    // The rightmost candidate wins, same as the old "last number" behaviour
+    candidates.sort((a, b) => a.start - b.start);
+    const last = candidates[candidates.length - 1];
+    const next = last.value + 1;
+
+    const replacement = last.chinese
+      ? chineseNumber(next)
+      : String(next).padStart(last.length, '0');
+    if (!replacement) return source;      // e.g. 第九百九十九步 -> out of range
+
+    return source.slice(0, last.start) + replacement + source.slice(last.start + last.length);
   }
 
   // ========== Scratch run (temporary, one-off list) ==========
