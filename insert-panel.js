@@ -75,6 +75,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         back: '返回',
         clear: '清空',
         deleteScratch: '删除清单',
+        scratchRename: '重命名清单',
         deleteConfirm: '确认删除',
         deleteConfirmHint: '再点一次清空整个清单',
         skip: '立即下一步',
@@ -119,6 +120,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         back: 'Back',
         clear: 'Clear',
         deleteScratch: 'Delete list',
+        scratchRename: 'Rename list',
         deleteConfirm: 'Confirm',
         deleteConfirmHint: 'Tap again to clear the whole list',
         skip: 'Next now',
@@ -154,6 +156,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       canSkip: false,      // the run is waiting for a reply
       stepSource: [],      // step index → the scratch entry it came from
       scratchConfirm: false, // first tap on the list row's delete
+      scratchName: '',      // optional name for the scratch list
+      renamingScratch: false,
       scratchQuery: '',
       runKind: 'series',   // 'series' | 'scratch'
       runTitle: '',
@@ -298,6 +302,11 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-del { color: #999; }
       .pv-del:hover { color: #111; }
       .pv-row-tools { display: flex; align-items: center; gap: 6px; }
+      .pv-name-input {
+        flex: 1; min-width: 0; padding: 2px 6px; border: 1px solid #ddd; border-radius: 6px;
+        background: #fff; color: #111; font-family: inherit; font-size: 12px; font-weight: 600;
+      }
+      .pv-name-input:focus { outline: none; border-color: #111; }
       .pv-row-del.is-confirming {
         width: auto; padding: 0 8px; border-color: #e5484d; color: #e5484d;
       }
@@ -364,6 +373,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       state.series = seriesList.filter(s => s.inRunList && (s.steps || []).length);
       state.prompts = new Map(prompts.map(p => [p.id, p]));
       state.scratch = scratch;
+      state.scratchName = await Storage.getScratchName();
     }
 
     /** Read the automation settings and mirror them into the panel state. */
@@ -436,6 +446,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       up: icon('<polyline points="7 14.5 12 9 17 14.5"></polyline>', 13, 2),
       down: icon('<polyline points="7 9.5 12 15 17 9.5"></polyline>', 13, 2),
       plus: icon('<line x1="12" y1="7.5" x2="12" y2="16.5"></line><line x1="7.5" y1="12" x2="16.5" y2="12"></line>', 13, 1.9),
+      edit: icon('<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"></path>', 13, 1.8),
       close: icon('<line x1="8.8" y1="8.8" x2="15.2" y2="15.2"></line><line x1="15.2" y1="8.8" x2="8.8" y2="15.2"></line>', 13, 1.9),
     };
 
@@ -453,11 +464,18 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       const hasScratch = state.scratch.length > 0;
       if (!hasScratch) state.scratchConfirm = false;
+      const scratchLabel = state.scratchName || T('scratch');
       const scratchRow = hasScratch
         ? `<div class="pv-row pv-scratch-row">
-             <b data-action="scratch-open">${escapeHtml(T('scratch'))} · ${state.scratch.length}</b>
+             ${state.renamingScratch
+               ? `<input class="pv-name-input" data-role="scratch-name" maxlength="20"
+                         value="${escapeHtml(state.scratchName)}"
+                         placeholder="${escapeHtml(T('scratch'))}">`
+               : `<b data-action="scratch-open">${escapeHtml(scratchLabel)} · ${state.scratch.length}</b>`}
              <span class="pv-row-tools">
                <button class="pv-row-btn" data-action="scratch-run-saved">${escapeHtml(T('start'))}</button>
+               <button class="pv-mini" data-action="scratch-rename"
+                       title="${escapeHtml(T('scratchRename'))}">${ICONS.edit}</button>
                <button class="pv-mini pv-row-del${state.scratchConfirm ? ' is-confirming' : ''}"
                        data-action="scratch-delete"
                        title="${escapeHtml(state.scratchConfirm ? T('deleteConfirmHint') : T('deleteScratch'))}">${
@@ -481,6 +499,28 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       body.innerHTML = scratchRow + rows;
 
+      const nameInput = body.querySelector('[data-role="scratch-name"]');
+      if (nameInput) {
+        nameInput.focus();
+        nameInput.select();
+        let settled = false;
+        const finish = (save) => {
+          if (settled) return;
+          settled = true;
+          if (save) {
+            state.scratchName = nameInput.value.trim().slice(0, 20);
+            Storage.saveScratchName(state.scratchName);
+          }
+          state.renamingScratch = false;
+          renderList();
+        };
+        nameInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+          else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+        });
+        nameInput.addEventListener('blur', () => finish(true));
+      }
+
       const picked = state.series.find(s => s.id === state.picked);
       let warn = '';
       if (picked) {
@@ -503,7 +543,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     function renderScratch() {
       state.view = 'scratch';
       state.detailIndex = null;
-      syncHeader(T('scratch'), true);
+      syncHeader(state.scratchName || T('scratch'), true);
 
       const tools = (index) => `
         <span class="pv-srow-tools">
@@ -946,6 +986,11 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         renderScratch();
         return;
       }
+      if (action === 'scratch-rename') {
+        state.renamingScratch = true;
+        renderList();
+        return;
+      }
       if (action === 'scratch-delete') {
         // Two taps: the first arms it, the second wipes the list
         if (!state.scratchConfirm) {
@@ -955,6 +1000,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         }
         state.scratch = [];
         state.scratchConfirm = false;
+        state.scratchName = '';
+        Storage.saveScratchName('');
         persistScratch();
         loadData().then(() => renderList());
         return;

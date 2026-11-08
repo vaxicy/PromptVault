@@ -717,6 +717,19 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     await saveSettings({ scratchRun: [] });
   }
 
+  /** Optional display name for the scratch list ('' = the default label). */
+  async function getScratchName() {
+    const settings = await getSettings();
+    return String((settings && settings.scratchName) || '').trim();
+  }
+
+  /** Rename the scratch list; an empty name restores the default label. */
+  async function saveScratchName(name) {
+    const clean = String(name == null ? '' : name).trim().slice(0, 20);
+    await saveSettings({ scratchName: clean });
+    return clean;
+  }
+
   /**
    * Show / hide a series in the in-page run panel. Deliberately does NOT touch
    * updatedAt: toggling this must not reshuffle the series list.
@@ -1377,6 +1390,8 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     deleteSeries,
     setSeriesRunList,
     bumpTrailingNumber,
+    getScratchName,
+    saveScratchName,
     getScratchRun,
     saveScratchRun,
     clearScratchRun,

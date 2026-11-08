@@ -3971,6 +3971,9 @@
     scratchFolders = folders;
     scratchItems = items;
 
+    const titleEl = document.querySelector('#scratch-modal .modal-header h2');
+    if (titleEl) titleEl.textContent = (settings && settings.scratchName) || i18n.t('scratch_title');
+
     renderScratch();
     openModal('scratch-modal');
     setTimeout(() => {
