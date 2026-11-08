@@ -10,6 +10,14 @@
 if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self) {
   window.PromptVaultPanel = (() => {
     const VAR_RE = /\{\{\s*([^{}]+?)\s*\}\}/g;
+    // Stamped into the panel header: if the running copy does not show this,
+    // Chrome is loading a different build (store copy, old folder, stale reload).
+    const PANEL_BUILD = 'panel-5 (4de8e69 + insert-toggles)';
+    let PANEL_VERSION = '?';
+    try {
+      PANEL_VERSION = chrome.runtime.getManifest().version;
+    } catch (e) { /* ignore */ }
+
     const CHATGPT_HOST_RE = /(chatgpt\.com|chat\.openai\.com|openai\.com)$/i;
 
     /**
@@ -213,6 +221,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-icon-btn.is-off { display: none; }
       .pv-icon-btn svg { display: block; }
       .pv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .pv-build { flex-shrink: 0; font-size: 9px; font-weight: 400; color: #aaa; letter-spacing: 0.2px; }
       .pv-detail-title { font-size: 12px; font-weight: 600; margin-bottom: 6px; }
       .pv-detail-body {
         margin: 0; padding: 8px; max-height: 320px; overflow: auto;
@@ -368,6 +377,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       canAutoSend = isChatGptHost;
       state.autoSend = state.automation.autoSend;
       state.waitReply = state.automation.waitForReply;
+      console.info('[PromptVault] panel build', PANEL_BUILD, '| auto-send:', state.automation.autoSend, '| host:', location.hostname);
       if (!canAutoSend) {
         console.info('[PromptVault] auto-send unavailable on', location.hostname || location.href);
       }
@@ -1053,6 +1063,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
             </svg>
           </button>
           <span class="pv-title">${escapeHtml(T('title'))}</span>
+          <span class="pv-build" title="${escapeHtml(PANEL_BUILD)}">v${escapeHtml(PANEL_VERSION)}</span>
           <button class="pv-icon-btn pv-x" data-action="close">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
