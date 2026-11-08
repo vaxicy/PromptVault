@@ -202,7 +202,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-head {
         display: flex; align-items: center; gap: 6px;
         cursor: grab; user-select: none; touch-action: none;
-        height: 40px; padding: 0 16px;
+        height: 40px; padding: 0 12px;
         border-bottom: 1px solid #eee;
         font-size: 12px; font-weight: 600;
       }
@@ -434,7 +434,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       up: icon('<polyline points="7 14.5 12 9 17 14.5"></polyline>', 13, 2),
       down: icon('<polyline points="7 9.5 12 15 17 9.5"></polyline>', 13, 2),
       plus: icon('<line x1="12" y1="7.5" x2="12" y2="16.5"></line><line x1="7.5" y1="12" x2="16.5" y2="12"></line>', 13, 1.9),
-      close: icon('<line x1="7.75" y1="7.75" x2="16.25" y2="16.25"></line><line x1="16.25" y1="7.75" x2="7.75" y2="16.25"></line>', 13, 1.7),
+      close: icon('<line x1="8.8" y1="8.8" x2="15.2" y2="15.2"></line><line x1="15.2" y1="8.8" x2="8.8" y2="15.2"></line>', 13, 1.9),
     };
 
     /** Header (title + back affordance) is shared by every view. */
