@@ -283,6 +283,16 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
     return true;
   }
 
+  // The composer's send button and its voice/mic button share the same utility
+  // class, so the class-based selector must never be trusted on its own —
+  // otherwise "send" clicks the microphone and opens voice input.
+  const VOICE_LABEL_RE = /(voice|audio|mic\b|speak|dictat|语音|麦克风|听写|朗读)/i;
+  const SEND_LABEL_RE = /(send|发送)/i;
+
+  function buttonLabel(el) {
+    return `${el.getAttribute('aria-label') || ''} ${el.title || ''} ${el.getAttribute('data-testid') || ''}`;
+  }
+
   function findSendButton() {
     for (const selector of SEND_BUTTON_SELECTORS) {
       let nodes;
@@ -292,7 +302,12 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
         continue;
       }
       for (const el of nodes) {
-        if (isButtonUsable(el)) return el;
+        if (!isButtonUsable(el)) continue;
+        const label = buttonLabel(el);
+        if (VOICE_LABEL_RE.test(label)) continue;   // mic / voice input
+        // Class-only matches are ambiguous: require send wording
+        if (selector.includes('size-token-button-composer') && !SEND_LABEL_RE.test(label)) continue;
+        return el;
       }
     }
     return null;

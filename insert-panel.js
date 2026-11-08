@@ -49,6 +49,10 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
         scratchNewRow: '＋ 添加一条',
         scratchList: '执行清单',
         back: '返回',
+        clear: '清空',
+        deleteScratch: '删除清单',
+        deleteConfirm: '确认删除',
+        deleteConfirmHint: '再点一次清空整个清单',
         skip: '立即下一步',
         detail: '详情',
         detailText: '这一条的内容（可编辑）',
@@ -91,6 +95,10 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
         scratchNewRow: '+ Add a line',
         scratchList: 'Run list',
         back: 'Back',
+        clear: 'Clear',
+        deleteScratch: 'Delete list',
+        deleteConfirm: 'Confirm',
+        deleteConfirmHint: 'Tap again to clear the whole list',
         skip: 'Next now',
         detail: 'Detail',
         detailText: 'This line (editable)',
@@ -122,6 +130,7 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
       scratch: [],         // temporary list: [{ promptId } | { text }]
       detailIndex: null,   // which scratch entry the detail view shows
       canSkip: false,      // the run is waiting for a reply
+      scratchConfirm: false, // first tap on the list row's delete
       scratchQuery: '',
       runKind: 'series',   // 'series' | 'scratch'
       runTitle: '',
@@ -182,6 +191,7 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
       }
       .pv-icon-btn:hover { background: rgba(128, 128, 128, 0.16); color: #111; }
       .pv-icon-btn.is-off { display: none; }
+      .pv-icon-btn svg { display: block; }
       .pv-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .pv-detail-title { font-size: 12px; font-weight: 600; margin-bottom: 6px; }
       .pv-detail-body {
@@ -249,6 +259,18 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
       }
       .pv-srow-edit:focus { outline: none; }
       .pv-srow-tools { display: flex; align-items: center; gap: 2px; padding-top: 2px; }
+      .pv-mini svg { display: block; }
+      .pv-row-tools { display: flex; align-items: center; gap: 6px; }
+      .pv-row-del.is-confirming {
+        width: auto; padding: 0 8px; border-color: #e5484d; color: #e5484d;
+      }
+      .pv-row-del-text { font-size: 11px; white-space: nowrap; }
+      .pv-sub { display: flex; align-items: center; justify-content: space-between; }
+      .pv-sub-action {
+        border: none; background: none; padding: 0; color: #999;
+        font-family: inherit; font-size: 10px; cursor: pointer;
+      }
+      .pv-sub-action:hover { color: #111; }
       .pv-run-title { font-size: 11px; color: #888; margin-bottom: 4px; }
       .pv-add-line {
         width: 100%; min-height: 30px; margin-bottom: 8px;
@@ -359,6 +381,14 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
       return missing;
     }
 
+    // Glyph characters (× ↑ ↓) sit off-centre inside a square button because of
+    // font metrics; small inline SVGs are geometry, so they centre exactly.
+    const ICONS = {
+      up: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 14 12 8 18 14"></polyline></svg>',
+      down: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 10 12 16 18 10"></polyline></svg>',
+      close: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>',
+    };
+
     /** Header (title + back affordance) is shared by every view. */
     function syncHeader(title, showBack) {
       const titleEl = root.querySelector('.pv-title');
@@ -372,10 +402,18 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
       syncHeader(T('title'), false);
 
       const hasScratch = state.scratch.length > 0;
+      if (!hasScratch) state.scratchConfirm = false;
       const scratchRow = hasScratch
         ? `<div class="pv-row pv-scratch-row">
              <b data-action="scratch-open">${escapeHtml(T('scratch'))} · ${state.scratch.length}</b>
-             <button class="pv-row-btn" data-action="scratch-run-saved">${escapeHtml(T('start'))}</button>
+             <span class="pv-row-tools">
+               <button class="pv-row-btn" data-action="scratch-run-saved">${escapeHtml(T('start'))}</button>
+               <button class="pv-mini pv-row-del${state.scratchConfirm ? ' is-confirming' : ''}"
+                       data-action="scratch-delete"
+                       title="${escapeHtml(state.scratchConfirm ? T('deleteConfirmHint') : T('deleteScratch'))}">${
+                 state.scratchConfirm ? `<span class="pv-row-del-text">${escapeHtml(T('deleteConfirm'))}</span>` : ICONS.close
+               }</button>
+             </span>
            </div>`
         : '';
 
@@ -428,9 +466,9 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
 
       const tools = (index) => `
         <span class="pv-srow-tools">
-          <button class="pv-mini" data-action="scratch-up" data-index="${index}">↑</button>
-          <button class="pv-mini" data-action="scratch-down" data-index="${index}">↓</button>
-          <button class="pv-mini" data-action="scratch-remove" data-index="${index}">×</button>
+          <button class="pv-mini" data-action="scratch-up" data-index="${index}">${ICONS.up}</button>
+          <button class="pv-mini" data-action="scratch-down" data-index="${index}">${ICONS.down}</button>
+          <button class="pv-mini" data-action="scratch-remove" data-index="${index}">${ICONS.close}</button>
         </span>`;
 
       const rows = state.scratch.length
@@ -455,7 +493,10 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
         : `<div class="pv-empty">${escapeHtml(T('scratchEmpty'))}<span>${escapeHtml(T('scratchEmptyHint'))}</span></div>`;
 
       body.innerHTML = `
-        <div class="pv-sub">${escapeHtml(T('scratchList'))} · ${state.scratch.length}</div>
+        <div class="pv-sub">
+          <span>${escapeHtml(T('scratchList'))} · ${state.scratch.length}</span>
+          <button class="pv-sub-action" data-action="scratch-clear">${escapeHtml(T('clear'))}</button>
+        </div>
         <div class="pv-slist">${rows}</div>`;
 
       foot.innerHTML = `
@@ -819,8 +860,22 @@ const canAutoSend = isChatGptHost;   // same host list, clearer name for the UI
       }
       if (action === 'scratch-clear') {
         state.scratch = [];
+        state.scratchConfirm = false;
         persistScratch();
         renderScratch();
+        return;
+      }
+      if (action === 'scratch-delete') {
+        // Two taps: the first arms it, the second wipes the list
+        if (!state.scratchConfirm) {
+          state.scratchConfirm = true;
+          renderList();
+          return;
+        }
+        state.scratch = [];
+        state.scratchConfirm = false;
+        persistScratch();
+        loadData().then(() => renderList());
         return;
       }
       if (action === 'scratch-start' || action === 'scratch-run-saved') {

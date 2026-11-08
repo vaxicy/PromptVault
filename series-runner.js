@@ -184,6 +184,9 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
     function clickComposer(adapter) {
       const el = composerButtonNode(adapter);
       if (!el || isButtonDisabled(el)) return false;
+      // Only click when the button really means "send"; an empty composer shows
+      // the mic button, and clicking that opens voice input instead.
+      if (composerState(adapter) !== 'send') return false;
       el.click();
       return true;
     }
@@ -223,6 +226,10 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
      * signals (generating started, or the composer emptied).
      */
     async function sendStep(adapter, opts) {
+      // Nothing in the composer means the insert did not land: never click
+      // anything at that point (a blind click hits the mic button).
+      if (adapter.composer && isEditableEmpty(adapter.input())) return false;
+
       if (adapter.composer) {
         const ready = await waitForComposer(adapter, 'send', opts.sendReadyMs || 3000);
         if (ready === 'aborted') return false;

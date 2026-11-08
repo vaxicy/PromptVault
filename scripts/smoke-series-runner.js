@@ -89,7 +89,7 @@ function makePage({ answerMs = 260, neverFinish = false, micAfterDone = false } 
   return { page, doc };
 }
 
-function runCase({ answerMs, neverFinish, micAfterDone, steps = 2, options = {} }) {
+function runCase({ answerMs, neverFinish, micAfterDone, insertNoop, steps = 2, options = {} }) {
   return new Promise((resolve) => {
     const { page, doc } = makePage({ answerMs, neverFinish, micAfterDone });
     const events = [];
@@ -107,6 +107,7 @@ function runCase({ answerMs, neverFinish, micAfterDone, steps = 2, options = {} 
         insertText: (text) => {
           inserted += 1;
           page.inserts.push(text);
+          if (insertNoop) return true;   // claims success, composer stays empty
           page.input.innerText = text;
           // Typing brings the send button back (it is a mic while the box is empty)
           page.composerVisible = true;
@@ -172,6 +173,11 @@ function runCase({ answerMs, neverFinish, micAfterDone, steps = 2, options = {} 
   const d = await runCase({ answerMs: 260, micAfterDone: true });
   add(d.page.sends === 2, 'finishes even when the composer turns into the mic button');
   add(d.events.some(e => e.type === 'done'), 'reports done with a mic-only composer');
+
+  // Case 5: insert silently failed -> must not click send (that hit the mic)
+  const e = await runCase({ insertNoop: true, steps: 1 });
+  add(e.page.sends === 0, 'never clicks send when the composer stayed empty');
+  add(e.events.some(ev => ev.type === 'error'), 'reports an error instead of sending');
 
   // Case 3: autoSend off -> waits for the user, then continues
   const c = await runCase({ answerMs: 260, options: { autoSend: false, waitForReply: false, stepTimeoutMs: 800 } });
