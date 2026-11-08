@@ -49,8 +49,6 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         title: '系列',
         empty: '执行列表是空的',
         emptyHint: '在扩展的「系列」页点「＋ 执行列表」，加入后才会显示在这里',
-        autoSend: '自动发送',
-        waitReply: '等回复完成再发下一条',
         start: '开始执行',
         pause: '暂停',
         resume: '继续',
@@ -94,8 +92,6 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         title: 'Series',
         empty: 'Your run list is empty',
         emptyHint: 'In the extension, open Series and press "+ Run list" — only those show up here',
-        autoSend: 'Send automatically',
-        waitReply: 'Wait for the reply, then next',
         start: 'Start',
         pause: 'Pause',
         resume: 'Resume',
@@ -308,8 +304,6 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
       .pv-add-line:hover { color: #111; border-color: #111; }
       .pv-foot { border-top: 1px solid #eee; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
-      .pv-opt { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #444; }
-      .pv-opt input { margin: 0; }
       .pv-note { font-size: 11px; color: #a26a00; line-height: 1.4; }
       .pv-warn { font-size: 11px; color: #a26a00; line-height: 1.4; }
       .pv-actions { display: flex; gap: 8px; }
@@ -476,14 +470,6 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
 
       foot.innerHTML = `
-        <label class="pv-opt">
-          <input type="checkbox" data-action="opt-autosend" ${state.autoSend ? 'checked' : ''}>
-          ${escapeHtml(T('autoSend'))}
-        </label>
-        <label class="pv-opt">
-          <input type="checkbox" data-action="opt-wait" ${state.waitReply ? 'checked' : ''}>
-          ${escapeHtml(T('waitReply'))}
-        </label>
         ${warn}
         <div class="pv-actions">
           <button class="pv-btn" data-action="scratch-open">${escapeHtml(T('scratchNew'))}</button>
@@ -816,18 +802,6 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         render();
         return;
       }
-      if (action === 'opt-autosend') {
-        state.automation.autoSend = Boolean(target.checked);
-        state.autoSend = state.automation.autoSend;
-        saveAutomation();
-        return;
-      }
-      if (action === 'opt-wait') {
-        state.automation.waitForReply = Boolean(target.checked);
-        state.waitReply = state.automation.waitForReply;
-        saveAutomation();
-        return;
-      }
       if (action === 'start') {
         if (runner && !runner.isRunning()) startRun();
         return;
@@ -958,8 +932,6 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     function saveOptions() {
       Storage.saveSettings({
         insertPanel: {
-          autoSend: state.autoSend,
-          waitReply: state.waitReply,
           right: state.position.right,
           bottom: state.position.bottom,
         },
@@ -1091,14 +1063,6 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         e.preventDefault();
         onAction(target.dataset.action, target);
       });
-      root.addEventListener('change', (e) => {
-        const target = e.target.closest('[data-action]');
-        if (!target) return;
-        if (target.dataset.action === 'opt-autosend' || target.dataset.action === 'opt-wait') {
-          onAction(target.dataset.action, target);
-        }
-      });
-
       // Editing a scratch line (inline or in the detail view) writes back to
       // storage, debounced.
       root.addEventListener('input', (e) => {
