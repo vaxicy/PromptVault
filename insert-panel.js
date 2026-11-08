@@ -624,6 +624,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       else if (state.view === 'detail') renderDetail();
       else if (state.view === 'scratch') renderScratch();
       else renderList();
+      placePanel();   // the panel's height changes with its content
     }
 
     function setRunStatus(status, progress) {
@@ -1006,13 +1007,29 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     function placePanel() {
       if (!panel) return;
       panel.style.right = state.position.right + 'px';
-      // open above the ball when there is room
-      const spaceBelow = window.innerHeight - state.position.bottom;
-      if (spaceBelow < 380) {
-        panel.style.bottom = (state.position.bottom + 52) + 'px';
+
+      // Measure the panel instead of guessing its height: the old code assumed
+      // 380px, so a short panel floated far above the ball.
+      const gap = 8;                                   // ball → panel spacing
+      const ball = 40;                                 // .pv-ball height
+      const yBottom = window.innerHeight - state.position.bottom;
+      const yTop = yBottom - ball;
+      const h = panel.offsetHeight || 300;
+
+      const roomAbove = yTop - gap - 12;               // 12 = viewport margin
+      const roomBelow = window.innerHeight - 12 - yBottom - gap;
+
+      if (roomAbove >= h || roomAbove >= roomBelow) {
+        // Above the ball, hugging it
+        panel.style.bottom = (state.position.bottom + ball + gap) + 'px';
         panel.style.top = 'auto';
+      } else if (roomBelow >= h) {
+        // Below the ball when there is no headroom
+        panel.style.top = (yBottom + gap) + 'px';
+        panel.style.bottom = 'auto';
       } else {
-        panel.style.top = Math.max(12, window.innerHeight - state.position.bottom - 52 - 380) + 'px';
+        // Nowhere fits: anchor at the top edge of the viewport
+        panel.style.top = '12px';
         panel.style.bottom = 'auto';
       }
     }
