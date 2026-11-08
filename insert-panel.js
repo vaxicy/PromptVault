@@ -372,7 +372,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       // Only series explicitly added to the run list live in this panel
       state.series = seriesList.filter(s => s.inRunList && (s.steps || []).length);
       state.prompts = new Map(prompts.map(p => [p.id, p]));
-      state.scratch = scratch;
+      if (!scratchDirty) state.scratch = scratch;   // keep local edits otherwise
       state.scratchName = await Storage.getScratchName();
     }
 
@@ -706,7 +706,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       });
     }
 
+    // While the user is typing, the in-memory list is newer than storage. Any
+    // reload (navigation, storage event) must not overwrite it, and leaving the
+    // view must flush the pending write first — otherwise edits are lost.
+    let scratchDirty = false;
+    let scratchSaveTimer = null;
+
     function persistScratch() {
+      scratchDirty = false;
       try {
         Storage.saveScratchRun(state.scratch);
       } catch (err) {
@@ -714,8 +721,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
     }
 
-    let scratchSaveTimer = null;
     function persistScratchSoon() {
+      scratchDirty = true;
       if (scratchSaveTimer) clearTimeout(scratchSaveTimer);
       scratchSaveTimer = setTimeout(() => {
         scratchSaveTimer = null;
@@ -723,8 +730,19 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }, 350);
     }
 
+    /** Write pending edits right now (before navigating away or starting a run). */
+    function flushScratch() {
+      if (!scratchDirty) return;
+      if (scratchSaveTimer) {
+        clearTimeout(scratchSaveTimer);
+        scratchSaveTimer = null;
+      }
+      persistScratch();
+    }
+
     /** Run the temporary list (prompts + raw text, no variables in raw text). */
     async function runScratchItems(items) {
+      flushScratch();
       const entries = Array.isArray(items) ? items.slice() : [];
       if (!entries.length) return;
 
@@ -904,7 +922,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           renderScratch();
           return;
         }
-        if (state.view === 'scratch') loadData().then(() => renderList());
+        if (state.view === 'scratch') {
+          flushScratch();
+          renderList();
+        }
         return;
       }
       if (action === 'back-to-list') {
@@ -1027,6 +1048,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         return;
       }
       if (action === 'close') {
+        flushScratch();
         panel.classList.add('hidden');
         return;
       }
