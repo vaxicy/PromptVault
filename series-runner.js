@@ -117,23 +117,36 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
     }
 
     async function insertStep(adapter, text) {
-      const input = adapter.input();
-      if (!input) return false;
-      try {
-        input.focus();
-      } catch (e) { /* ignore */ }
-
       // skipAutoSend: the runner sends explicitly, otherwise the global opt-in
       // would fire a send as well and the prompt would go out twice.
-      const ok = UniversalInsert.insertText(text, { skipAutoSend: true });
-      if (!ok) return false;
+      const attempt = () => {
+        const input = adapter.input();
+        if (!input) return false;
+        try {
+          input.focus();
+        } catch (e) { /* ignore */ }
+        return Boolean(UniversalInsert.insertText(text, { skipAutoSend: true }));
+      };
 
-      // Wait until the composer really shows the text (React may settle async)
-      for (let i = 0; i < 20; i += 1) {
-        if (!isEditableEmpty(adapter.input())) return true;
-        await sleep(50);
-      }
-      return !isEditableEmpty(adapter.input());
+      const waitForText = async () => {
+        // React may settle asynchronously; give it up to a second
+        for (let i = 0; i < 20; i += 1) {
+          if (!isEditableEmpty(adapter.input())) return true;
+          await sleep(50);
+        }
+        return false;
+      };
+
+      // Always give the editor a moment: some of them render a tick later even
+      // when the write itself was rejected.
+      attempt();
+      if (await waitForText()) return true;
+
+      // Editors occasionally swallow the first write (selection lost to the
+      // panel button) — one clean retry, then give up instead of sending.
+      attempt();
+      if (await waitForText()) return true;
+      return false;
     }
 
     function pressEnter(el) {

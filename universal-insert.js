@@ -65,31 +65,107 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
     );
   }
 
+  /** Plain text of an input / textarea / contenteditable. */
+  function textOf(el) {
+    if (!el) return '';
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return String(el.value || '');
+    return String(el.innerText || el.textContent || '');
+  }
+
   /**
-   * Insert text into a contenteditable element.
+   * Did `text` really land in `el`? Editors normalise whitespace and turn
+   * newlines into paragraphs, so compare the first few characters after
+   * collapsing whitespace instead of the whole string.
    */
-  function insertIntoContentEditable(element, text) {
-    element.focus();
+  function insertedOk(el, before, text) {
+    const after = textOf(el);
+    if (after.length <= before.length) return false;
+    const probe = String(text).replace(/\s+/g, ' ').trim().slice(0, 24);
+    if (!probe) return true;
+    return after.replace(/\s+/g, ' ').includes(probe);
+  }
 
-    // Try execCommand first (best compatibility)
-    if (document.execCommand) {
-      // Clear existing content if user wants to replace
-      // (keep existing behavior: append at cursor)
-      document.execCommand('insertText', false, text);
-      return;
-    }
-
-    // Fallback: Selection API
-    const selection = window.getSelection();
-    if (selection.rangeCount > 0) {
-      const range = selection.getRangeAt(0);
-      range.deleteContents();
-      const textNode = document.createTextNode(text);
-      range.insertNode(textNode);
-      range.setStartAfter(textNode);
-      range.setEndAfter(textNode);
+  /** Put the caret at the end of a contenteditable (execCommand needs it there). */
+  function placeCaretAtEnd(element) {
+    try {
+      const selection = window.getSelection();
+      if (!selection) return false;
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      range.collapse(false);
       selection.removeAllRanges();
       selection.addRange(range);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function fireInput(element, text) {
+    try {
+      element.dispatchEvent(new InputEvent('input', {
+        bubbles: true,
+        inputType: 'insertText',
+        data: text,
+      }));
+    } catch (e) {
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+
+  /**
+   * Insert text into a contenteditable element.
+   *
+   * Three strategies, each verified — execCommand silently does nothing when
+   * the selection is outside the editor (which is exactly what happens after
+   * clicking a button in the panel), and the old code returned success anyway.
+   *
+   * @returns {boolean} whether the text is really in the element now
+   */
+  function insertIntoContentEditable(element, text) {
+    const before = textOf(element);
+
+    try { element.focus(); } catch (e) { /* ignore */ }
+    placeCaretAtEnd(element);
+
+    // 1) execCommand: the most faithful path, editors see a real input event
+    if (document.execCommand) {
+      try {
+        document.execCommand('insertText', false, text);
+      } catch (e) { /* fall through */ }
+      if (insertedOk(element, before, text)) return true;
+    }
+
+    // 2) beforeinput event (ProseMirror and friends listen to this)
+    try {
+      placeCaretAtEnd(element);
+      const event = new InputEvent('beforeinput', {
+        bubbles: true,
+        cancelable: true,
+        inputType: 'insertText',
+        data: text,
+      });
+      const notPrevented = element.dispatchEvent(event);
+      if (notPrevented && insertedOk(element, before, text)) return true;
+    } catch (e) { /* ignore */ }
+
+    // 3) direct DOM write + input event (last resort; React may revert it)
+    try {
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      range.collapse(false);
+      range.deleteContents();
+      const node = document.createTextNode(text);
+      range.insertNode(node);
+      range.setStartAfter(node);
+      range.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      fireInput(element, text);
+      return insertedOk(element, before, text);
+    } catch (e) {
+      return false;
     }
   }
 
@@ -98,6 +174,7 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
    * Handles React/Vue controlled components by dispatching proper events.
    */
   function insertIntoInput(element, text) {
+    const before = String(element.value || '');
     element.focus();
 
     const start = element.selectionStart;
@@ -128,6 +205,8 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
     // Dispatch events to trigger React/Vue state updates
     element.dispatchEvent(new Event('input', { bubbles: true, cancelable: true }));
     element.dispatchEvent(new Event('change', { bubbles: true }));
+
+    return insertedOk(element, before, text);
   }
 
   /**
@@ -195,25 +274,31 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
         }
       }
 
+      let landed = false;
+
       if (activeEl.isContentEditable) {
-        insertIntoContentEditable(activeEl, text);
+        landed = insertIntoContentEditable(activeEl, text);
       } else if (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT') {
-        insertIntoInput(activeEl, text);
+        landed = insertIntoInput(activeEl, text);
       } else {
         // Element is not an input — try to find one
         const fallback = findVisibleInput();
         if (fallback) {
           if (fallback.isContentEditable) {
-            insertIntoContentEditable(fallback, text);
+            landed = insertIntoContentEditable(fallback, text);
           } else if (fallback.tagName === 'IFRAME') {
-            insertIntoIframe(fallback, text);
+            landed = insertIntoIframe(fallback, text);
           } else {
-            insertIntoInput(fallback, text);
+            landed = insertIntoInput(fallback, text);
           }
-        } else {
-          showToast(i18n.t('toast_insert_failed'), 'error');
-          return false;
         }
+      }
+
+      if (!landed) {
+        // Never claim success here: the series runner would click Send on an
+        // empty composer, which on ChatGPT hits the microphone button.
+        showToast(i18n.t('toast_insert_failed'), 'error');
+        return false;
       }
 
       recordUsage(text);
