@@ -76,7 +76,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         clear: '清空',
         deleteScratch: '删除清单',
         scratchRename: '重命名清单',
-        discard: '不保存',
+        discardHint: '不保存并返回',
         save: '保存',
         deleteConfirm: '确认删除',
         deleteConfirmHint: '再点一次清空整个清单',
@@ -123,7 +123,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         clear: 'Clear',
         deleteScratch: 'Delete list',
         scratchRename: 'Rename list',
-        discard: 'Discard',
+        discardHint: 'Discard and go back',
         save: 'Save',
         deleteConfirm: 'Confirm',
         deleteConfirmHint: 'Tap again to clear the whole list',
@@ -554,6 +554,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       state.view = 'scratch';
       state.detailIndex = null;
       syncHeader(state.scratchName || T('scratch'), true);
+      const backBtn = root.querySelector('.pv-back');
+      if (backBtn) {
+        backBtn.title = state.automation.scratchAutoSave ? T('back') : T('discardHint');
+      }
 
       const tools = (index) => `
         <span class="pv-srow-tools">
@@ -597,8 +601,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         <button class="pv-add-line" data-action="scratch-new">${escapeHtml(T('scratchNewRow'))}</button>
         <div class="pv-actions">
           ${manual
-            ? `<button class="pv-btn" data-action="scratch-discard">${escapeHtml(T('discard'))}</button>
-               <button class="pv-btn" data-action="scratch-save">${escapeHtml(T('save'))}</button>`
+            ? `<button class="pv-btn" data-action="scratch-save">${escapeHtml(T('save'))}</button>`
             : `<button class="pv-btn" data-action="back">${escapeHtml(T('back'))}</button>`}
           <button class="pv-btn primary" data-action="scratch-start"
                   ${scratchUsable() ? '' : 'disabled'}>${escapeHtml(T('start'))}</button>
@@ -1057,10 +1060,6 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       if (action === 'scratch-save') {
         flushScratch();
         renderList();
-        return;
-      }
-      if (action === 'scratch-discard') {
-        discardScratch().then(() => renderList());
         return;
       }
       if (action === 'scratch-rename') {
