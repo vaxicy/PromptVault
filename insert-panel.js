@@ -196,6 +196,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     let root = null;
     let panel = null;
     let body = null;
+    let tip = null;
     let foot = null;
 
     const STYLE = `
@@ -225,6 +226,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
       /* One style for every header glyph (back / close) */
       .pv-panel.is-dragging .pv-head { cursor: grabbing; }
+      .pv-tip {
+        position: fixed; z-index: 2147483001; max-width: 240px; padding: 5px 8px;
+        border-radius: 6px; background: rgba(20,20,20,.96); color: #fff;
+        font-size: 11px; line-height: 1.45; font-weight: 400;
+        box-shadow: 0 6px 18px rgba(0,0,0,.28); pointer-events: none;
+        opacity: 0; transition: opacity .12s ease;
+      }
+      .pv-tip.is-on { opacity: 1; }
       .pv-icon-btn {
         display: inline-flex; align-items: center; justify-content: center;
         width: 24px; height: 24px; padding: 0; flex-shrink: 0;
@@ -490,15 +499,15 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
                          value="${escapeHtml(state.scratchName)}"
                          placeholder="${escapeHtml(T('scratch'))}">`
                : `<b class="pv-scratch-name" data-action="scratch-open"
-                      title="${escapeHtml(T('scratchRowHint'))}">${escapeHtml(scratchLabel)}</b>`}
+                      data-tip="${escapeHtml(T('scratchRowHint'))}">${escapeHtml(scratchLabel)}</b>`}
              <span class="pv-row-tools">
                <button class="pv-row-btn" data-action="scratch-run-saved"
-                       title="${escapeHtml(T('scratchRunHint'))}">${escapeHtml(T('start'))}</button>
+                       data-tip="${escapeHtml(T('scratchRunHint'))}">${escapeHtml(T('start'))}</button>
                <button class="pv-mini" data-action="scratch-rename"
-                       title="${escapeHtml(T('scratchRename'))}">${ICONS.edit}</button>
+                       data-tip="${escapeHtml(T('scratchRename'))}">${ICONS.edit}</button>
                <button class="pv-mini pv-row-del${state.scratchConfirm ? ' is-confirming' : ''}"
                        data-action="scratch-delete"
-                       title="${escapeHtml(state.scratchConfirm ? T('deleteConfirmHint') : T('deleteScratch'))}">${
+                       data-tip="${escapeHtml(state.scratchConfirm ? T('deleteConfirmHint') : T('deleteScratch'))}">${
                  state.scratchConfirm ? `<span class="pv-row-del-text">${escapeHtml(T('deleteConfirm'))}</span>` : ICONS.close
                }</button>
              </span>
@@ -555,7 +564,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         ${warn}
         <div class="pv-actions">
           <button class="pv-btn" data-action="scratch-open"
-                  title="${escapeHtml(T('scratchNewHint'))}">${escapeHtml(T('scratchNew'))}</button>
+                  data-tip="${escapeHtml(T('scratchNewHint'))}">${escapeHtml(T('scratchNew'))}</button>
           ${picked ? `<button class="pv-btn primary" data-action="start">${escapeHtml(T('start'))}</button>` : ''}
         </div>`;
     }
@@ -567,13 +576,13 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       syncHeader(state.scratchName || T('scratch'), true);
       const backBtn = root.querySelector('.pv-back');
       if (backBtn) {
-        backBtn.title = state.automation.scratchAutoSave ? T('back') : T('discardHint');
+        backBtn.setAttribute('data-tip', state.automation.scratchAutoSave ? T('back') : T('discardHint'));
       }
 
       const tools = (index) => `
         <span class="pv-srow-tools">
           <button class="pv-mini" data-action="scratch-duplicate" data-index="${index}"
-                  title="${escapeHtml(T('scratchDuplicate'))}">${ICONS.plus}</button>
+                  data-tip="${escapeHtml(T('scratchDuplicate'))}">${ICONS.plus}</button>
           <button class="pv-mini" data-action="scratch-up" data-index="${index}">${ICONS.up}</button>
           <button class="pv-mini" data-action="scratch-down" data-index="${index}">${ICONS.down}</button>
           <button class="pv-mini pv-del" data-action="scratch-remove" data-index="${index}">${ICONS.close}</button>
@@ -594,7 +603,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
             return `<div class="pv-srow">
               <span class="pv-srow-idx">${index + 1}</span>
               <span class="pv-srow-title" data-action="scratch-open-item" data-index="${index}"
-                    title="${escapeHtml(T('detailOpen'))}">${escapeHtml(label)}</span>
+                    data-tip="${escapeHtml(T('detailOpen'))}">${escapeHtml(label)}</span>
               ${tools(index)}
             </div>`;
           }).join('')
@@ -1266,7 +1275,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       const ball = el('div', 'pv-ball', '▶');
       ball.setAttribute('role', 'button');
-      ball.title = T('title');
+      ball.setAttribute('data-tip', T('title'));
 
       panel = el('div', 'pv-panel hidden');
       panel.innerHTML = `
@@ -1286,6 +1295,53 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
             </svg>
           </button>
         </div>`;
+
+      // Custom tooltip: the native one is styled by the OS and looks foreign
+      tip = el('div', 'pv-tip');
+      root.appendChild(tip);
+
+      let tipTimer = null;
+      let tipTarget = null;
+
+      const hideTip = () => {
+        if (tipTimer) { clearTimeout(tipTimer); tipTimer = null; }
+        tipTarget = null;
+        tip.classList.remove('is-on');
+      };
+
+      const showTip = (target) => {
+        const text = target.getAttribute('data-tip');
+        if (!text) return;
+        tipTarget = target;
+        tip.textContent = text;
+        tip.classList.add('is-on');
+
+        const rect = target.getBoundingClientRect();
+        const box = tip.getBoundingClientRect();
+        let left = Math.min(Math.max(8, rect.left), window.innerWidth - box.width - 8);
+        let top = rect.bottom + 6;
+        if (top + box.height > window.innerHeight - 8) top = rect.top - box.height - 6;
+        top = Math.min(Math.max(8, top), window.innerHeight - box.height - 8);
+        tip.style.left = left + 'px';
+        tip.style.top = top + 'px';
+      };
+
+      const tipOwner = (node) => (node && node.closest ? node.closest('[data-tip]') : null);
+
+      root.addEventListener('mouseover', (e) => {
+        const target = tipOwner(e.target);
+        if (!target || target === tipTarget) return;
+        if (tipTimer) clearTimeout(tipTimer);
+        tipTimer = setTimeout(() => showTip(target), 220);
+      });
+      root.addEventListener('mouseout', (e) => {
+        const target = tipOwner(e.target);
+        if (!target) return;
+        if (e.relatedTarget && target.contains(e.relatedTarget)) return;
+        hideTip();
+      });
+      root.addEventListener('pointerdown', hideTip);
+      window.addEventListener('scroll', hideTip, true);
 
       body = el('div', 'pv-body');
       foot = el('div', 'pv-foot');
