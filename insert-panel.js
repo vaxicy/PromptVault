@@ -201,11 +201,13 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-panel.hidden { display: none; }
       .pv-head {
         display: flex; align-items: center; gap: 6px;
+        cursor: grab; user-select: none; touch-action: none;
         height: 40px; padding: 0 16px;
         border-bottom: 1px solid #eee;
         font-size: 12px; font-weight: 600;
       }
       /* One style for every header glyph (back / close) */
+      .pv-panel.is-dragging .pv-head { cursor: grabbing; }
       .pv-icon-btn {
         display: inline-flex; align-items: center; justify-content: center;
         width: 24px; height: 24px; padding: 0; flex-shrink: 0;
@@ -1004,21 +1006,40 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
     }
 
-    function makeDraggable(ball) {
+    /**
+     * Move the ball *and* the panel together from `handle`.
+     *
+     * The ball is not the only grab point any more: the panel header works too,
+     * which is what people reach for once the panel is open.
+     *
+     * @param {Element} handle element that receives the gesture
+     * @param {{ ignore?: (target: Element) => boolean, onTap?: () => void }} options
+     */
+    function makeDraggable(handle, options) {
+      const opts = options || {};
+      const ignore = opts.ignore || (() => false);
       let startX = 0;
       let startY = 0;
       let moved = false;
       let dragging = false;
 
-      ball.addEventListener('pointerdown', (e) => {
+      const stop = () => {
+        dragging = false;
+        if (panel) panel.classList.remove('is-dragging');
+      };
+
+      handle.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        if (ignore(e.target)) return;
         dragging = true;
         moved = false;
         startX = e.clientX;
         startY = e.clientY;
-        ball.setPointerCapture(e.pointerId);
+        try { handle.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        if (panel) panel.classList.add('is-dragging');
       });
 
-      ball.addEventListener('pointermove', (e) => {
+      handle.addEventListener('pointermove', (e) => {
         if (!dragging) return;
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
@@ -1031,15 +1052,18 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         applyPosition();
       });
 
-      ball.addEventListener('pointerup', (e) => {
-        dragging = false;
-        try { ball.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      handle.addEventListener('pointerup', (e) => {
+        if (!dragging) return;
+        stop();
+        try { handle.releasePointerCapture(e.pointerId); } catch (err) { /* ignore */ }
         if (moved) {
           saveOptions();
           return;
         }
-        onAction('open');
+        if (typeof opts.onTap === 'function') opts.onTap();
       });
+
+      handle.addEventListener('pointercancel', stop);
     }
 
     async function mount() {
@@ -1095,6 +1119,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       root.appendChild(style);
       root.appendChild(panel);
+      // Dragging the panel header moves the whole widget as well
+      const head = panel.querySelector('.pv-head');
+      if (head) {
+        makeDraggable(head, { ignore: (target) => Boolean(target && target.closest('button')) });
+      }
+
       root.appendChild(ball);
       document.documentElement.appendChild(host);
 
@@ -1119,7 +1149,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         persistScratchSoon();
       });
 
-      makeDraggable(ball);
+      makeDraggable(ball, { onTap: () => onAction('open') });
       applyPosition();
 
       const settings = await Storage.getSettings();
