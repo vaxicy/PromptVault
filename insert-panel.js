@@ -43,7 +43,6 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         emptyHint: '在扩展的「系列」页点「＋ 执行列表」，加入后才会显示在这里',
         autoSend: '自动发送',
         waitReply: '等回复完成再发下一条',
-        manualNote: '自动发送仅部分站点可用；此站点插入后请自己点发送，回复完成会自动进入下一步',
         start: '开始执行',
         pause: '暂停',
         resume: '继续',
@@ -89,7 +88,6 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         emptyHint: 'In the extension, open Series and press "+ Run list" — only those show up here',
         autoSend: 'Send automatically',
         waitReply: 'Wait for the reply, then next',
-        manualNote: 'Auto-send is only available on some sites; here you press send yourself and the next step starts automatically',
         start: 'Start',
         pause: 'Pause',
         resume: 'Resume',
@@ -165,7 +163,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         stepTimeoutMin: 3,
         injectMode: 'all',   // 'all' | 'chatgpt'
       },
-      autoSend: canAutoSend,
+      autoSend: true,
       waitReply: true,
       position: { right: 18, bottom: 96 },
       status: '',
@@ -303,7 +301,6 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-foot { border-top: 1px solid #eee; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
       .pv-opt { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #444; }
       .pv-opt input { margin: 0; }
-      .pv-opt.is-off { color: #aaa; }
       .pv-note { font-size: 11px; color: #a26a00; line-height: 1.4; }
       .pv-warn { font-size: 11px; color: #a26a00; line-height: 1.4; }
       .pv-actions { display: flex; gap: 8px; }
@@ -369,7 +366,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       };
       isChatGptHost = isChatGptPage();
       canAutoSend = isChatGptHost;
-      state.autoSend = canAutoSend && state.automation.autoSend;
+      state.autoSend = state.automation.autoSend;
       state.waitReply = state.automation.waitForReply;
       if (!canAutoSend) {
         console.info('[PromptVault] auto-send unavailable on', location.hostname || location.href);
@@ -469,12 +466,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
 
       foot.innerHTML = `
-        ${canAutoSend
-          ? `<label class="pv-opt">
-               <input type="checkbox" data-action="opt-autosend" ${state.autoSend ? 'checked' : ''}>
-               ${escapeHtml(T('autoSend'))}
-             </label>`
-          : `<div class="pv-note">${escapeHtml(T('manualNote'))}</div>`}
+        <label class="pv-opt">
+          <input type="checkbox" data-action="opt-autosend" ${state.autoSend ? 'checked' : ''}>
+          ${escapeHtml(T('autoSend'))}
+        </label>
         <label class="pv-opt">
           <input type="checkbox" data-action="opt-wait" ${state.waitReply ? 'checked' : ''}>
           ${escapeHtml(T('waitReply'))}
@@ -634,7 +629,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     function runOptions() {
       const minutes = Math.max(1, state.automation.stepTimeoutMin || 3);
       return {
-        autoSend: canAutoSend && state.automation.autoSend,
+        autoSend: state.automation.autoSend,
         waitForReply: state.automation.waitForReply,
         settleMs: 1200,
         // image generation can take minutes; the user picks 3 / 5 / 10
@@ -686,6 +681,9 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
       if (!steps.length) return;
 
+      // Focus must leave the panel, otherwise the editor never gets it back
+      try { if (root && root.activeElement) root.activeElement.blur(); } catch (e) { /* ignore */ }
+
       state.runKind = 'scratch';
       state.runTitle = T('scratch');
       state.canPause = true;
@@ -716,6 +714,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       const steps = prompts.map(prompt => ({ title: prompt.title, content: resolveContent(prompt) }));
       if (!steps.length) return;
+
+      try { if (root && root.activeElement) root.activeElement.blur(); } catch (e) { /* ignore */ }
 
       state.runKind = 'series';
       state.runTitle = series.name;
@@ -808,7 +808,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
       if (action === 'opt-autosend') {
         state.automation.autoSend = Boolean(target.checked);
-        state.autoSend = canAutoSend && state.automation.autoSend;
+        state.autoSend = state.automation.autoSend;
         saveAutomation();
         return;
       }
@@ -1107,7 +1107,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       const settings = await Storage.getSettings();
       const saved = settings && settings.insertPanel;
       if (saved) {
-        state.autoSend = canAutoSend ? saved.autoSend !== false : false;
+        state.autoSend = saved.autoSend !== false;
         state.waitReply = saved.waitReply !== false;
         if (typeof saved.right === 'number') state.position.right = saved.right;
         if (typeof saved.bottom === 'number') state.position.bottom = saved.bottom;

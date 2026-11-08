@@ -313,6 +313,45 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
   }
 
   /**
+   * Insert into a *specific* element, ignoring what happens to be focused.
+   *
+   * The in-page panel used to go through insertText(), which starts from
+   * document.activeElement — after clicking a button inside the panel that is
+   * the panel's own button, so the fallback search could pick a different box
+   * (sidebar search, share dialog…) and the text never reached the composer.
+   *
+   * @returns {boolean} whether the text really landed
+   */
+  function insertTextInto(element, text, options) {
+    if (!text || !element) return false;
+    const opts = options || {};
+
+    let landed = false;
+    try {
+      if (element.tagName === 'IFRAME') {
+        landed = insertIntoIframe(element, text);
+      } else if (element.isContentEditable) {
+        landed = insertIntoContentEditable(element, text);
+      } else if (element.tagName === 'TEXTAREA' || element.tagName === 'INPUT') {
+        landed = insertIntoInput(element, text);
+      }
+    } catch (err) {
+      console.error('[PromptVault] Insert failed:', err);
+      landed = false;
+    }
+
+    if (!landed) {
+      showToast(i18n.t('toast_insert_failed'), 'error');
+      return false;
+    }
+
+    recordUsage(text);
+    showToast(i18n.t('toast_inserted'));
+    if (!opts.skipAutoSend) maybeAutoSend();
+    return true;
+  }
+
+  /**
    * Record prompt usage to Chrome storage.
    */
   function recordUsage(promptContent) {
@@ -550,6 +589,7 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
   // Public API
   return {
     insertText,
+    insertTextInto,
     sendWhenReady,
     findSendButton,
     getActiveElement,

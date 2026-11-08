@@ -125,6 +125,11 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
         try {
           input.focus();
         } catch (e) { /* ignore */ }
+        // Target the editor explicitly: the panel button is the focused element
+        // when the run starts, and insertText() would start from that instead.
+        if (typeof UniversalInsert.insertTextInto === 'function') {
+          return Boolean(UniversalInsert.insertTextInto(input, text, { skipAutoSend: true }));
+        }
         return Boolean(UniversalInsert.insertText(text, { skipAutoSend: true }));
       };
 
@@ -459,17 +464,18 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
             break;
           }
 
+          // Try the send button when the user allowed it; when no usable button
+          // exists (or auto-send is off) fall back to waiting for the user
+          // instead of failing the whole run.
+          let sent = false;
           if (opts.autoSend) {
             emit({ type: 'step', index: i, total: steps.length, phase: 'send' });
-            const sent = await sendStep(adapter, opts);
-            if (!sent) {
-              failed = true;
-              emit({ type: 'error', index: i, message: 'send-failed' });
-              break;
-            }
-          } else {
+            sent = await sendStep(adapter, opts);
+          }
+          if (!sent) {
+            if (state.aborted) break;
             emit({ type: 'step', index: i, total: steps.length, phase: 'manual-send' });
-            const sent = await waitForManualSend(adapter, opts);
+            sent = await waitForManualSend(adapter, opts);
             if (!sent) {
               failed = true;
               emit({ type: 'error', index: i, message: 'send-failed' });

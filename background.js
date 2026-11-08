@@ -79,6 +79,10 @@ function createContextMenus() {
       id: 'saveAsPrompt',
       title: '💾 ' + i18n.t('ctx_save_as_prompt'),
       contexts: ['selection']
+    }, () => {
+      // Creating the same id twice (service worker restart, two installs of the
+      // extension) surfaces as "Unchecked runtime.lastError" — swallow it.
+      void chrome.runtime.lastError;
     });
   });
 }
