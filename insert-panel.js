@@ -170,6 +170,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         stepTimeoutMin: 3,
         injectMode: 'all',   // 'all' | 'chatgpt'
         autoIncrementCopy: true,
+        showScratchCount: true,
       },
       autoSend: true,
       waitReply: true,
@@ -388,6 +389,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         stepTimeoutMin: Number(a.stepTimeoutMin) || 3,
         injectMode: a.injectMode === 'chatgpt' ? 'chatgpt' : 'all',
         autoIncrementCopy: a.autoIncrementCopy !== false,
+        showScratchCount: a.showScratchCount !== false,
       };
       isChatGptHost = isChatGptPage();
       canAutoSend = isChatGptHost;
@@ -464,14 +466,16 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       const hasScratch = state.scratch.length > 0;
       if (!hasScratch) state.scratchConfirm = false;
-      const scratchLabel = state.scratchName || T('scratch');
+      // "名字 · 条数" — the count can be turned off in Settings
+      const scratchLabel = (state.scratchName || T('scratch')) +
+        (state.automation.showScratchCount ? ` · ${state.scratch.length}` : '');
       const scratchRow = hasScratch
         ? `<div class="pv-row pv-scratch-row">
              ${state.renamingScratch
                ? `<input class="pv-name-input" data-role="scratch-name" maxlength="20"
                          value="${escapeHtml(state.scratchName)}"
                          placeholder="${escapeHtml(T('scratch'))}">`
-               : `<b data-action="scratch-open">${escapeHtml(scratchLabel)} · ${state.scratch.length}</b>`}
+               : `<b data-action="scratch-open">${escapeHtml(scratchLabel)}</b>`}
              <span class="pv-row-tools">
                <button class="pv-row-btn" data-action="scratch-run-saved">${escapeHtml(T('start'))}</button>
                <button class="pv-mini" data-action="scratch-rename"
