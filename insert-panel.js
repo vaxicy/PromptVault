@@ -71,6 +71,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         scratchRowPlaceholder: '这一条要发的内容…',
         scratchDuplicate: '复制这一条',
         scratchInsert: '插入这一条',
+        scratchInsertSend: '插入并发送',
         insertBusy: '正在执行，先停止再插入',
         scratchNewRow: '＋ 添加一条',
         scratchList: '执行清单',
@@ -123,6 +124,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         scratchRowPlaceholder: 'What this step should send…',
         scratchDuplicate: 'Duplicate this line',
         scratchInsert: 'Insert this line',
+        scratchInsertSend: 'Insert and send',
         insertBusy: 'A run is in progress — stop it first',
         scratchNewRow: '+ Add a line',
         scratchList: 'Run list',
@@ -589,7 +591,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       const tools = (index) => `
         <span class="pv-srow-tools">
           <button class="pv-mini" data-action="scratch-insert" data-index="${index}"
-                  data-tip="${escapeHtml(T('scratchInsert'))}"
+                  data-tip="${escapeHtml(insertLabel())}"
                   ${scratchItemUsable(index) ? '' : 'disabled'}>${ICONS.insert}</button>
           <button class="pv-mini" data-action="scratch-duplicate" data-index="${index}"
                   data-tip="${escapeHtml(T('scratchDuplicate'))}">${ICONS.plus}</button>
@@ -671,7 +673,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         <div class="pv-actions">
           <button class="pv-btn" data-action="back">${escapeHtml(T('back'))}</button>
           <button class="pv-btn primary" data-action="scratch-insert"
-                  ${scratchItemUsable(state.detailIndex) ? '' : 'disabled'}>${escapeHtml(T('scratchInsert'))}</button>
+                  ${scratchItemUsable(state.detailIndex) ? '' : 'disabled'}>${escapeHtml(insertLabel())}</button>
         </div>`;
     }
 
@@ -681,6 +683,11 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       if (!item) return false;
       if (typeof item.text === 'string') return Boolean(item.text.trim());
       return Boolean(state.prompts.get(item.promptId));
+    }
+
+    /** "Insert" or "insert and send", depending on the automation setting. */
+    function insertLabel() {
+      return state.automation.autoSend ? T('scratchInsertSend') : T('scratchInsert');
     }
 
     /**
@@ -764,6 +771,13 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       if (ok) {
         // Caret ends up after the inserted text, so Enter is one keystroke away
         try { editor.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+
+        // Same "send" path as insert-then-send: poll until the composer button
+        // is usable and click it. Off (or no button) leaves the text for you.
+        if (state.automation.autoSend && typeof UniversalInsert.sendWhenReady === 'function') {
+          const sent = await UniversalInsert.sendWhenReady(3000, 100);
+          if (!sent) console.warn('[PromptVault] inserted, but no send button was found');
+        }
       }
     }
 
