@@ -774,14 +774,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         // Caret ends up after the inserted text, so Enter is one keystroke away
         try { editor.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
 
-        // Same "send" path as insert-then-send: poll until the composer button
-        // is usable and click it. Off (or no button) leaves the text for you.
-        if (state.automation.autoSend && typeof UniversalInsert.sendWhenReady === 'function') {
-          const sent = await UniversalInsert.sendWhenReady(3000, 100);
-          if (!sent) console.warn('[PromptVault] inserted, but no send button was found');
-        }
-
-        // Optional: the line is done, drop it from the list
+        // Drop the line FIRST: waiting for the send button (up to 3s) used to
+        // leave it on screen long after the text had already gone out.
         if (state.automation.removeAfterInsert) {
           const at = state.scratch.indexOf(item);
           if (at !== -1) {
@@ -791,6 +785,13 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
             // shifted, so staying there would show the wrong line.
             renderScratch();
           }
+        }
+
+        // Then send, exactly like insert-then-send: poll until the composer
+        // button is usable and click it. Off (or no button) leaves the text.
+        if (state.automation.autoSend && typeof UniversalInsert.sendWhenReady === 'function') {
+          const sent = await UniversalInsert.sendWhenReady(3000, 100);
+          if (!sent) console.warn('[PromptVault] inserted, but no send button was found');
         }
       }
     }
