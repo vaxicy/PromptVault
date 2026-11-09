@@ -908,8 +908,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         }
         case 'step-done': {
           state.canSkip = false;
-          // Used once, gone once: drop the finished line right away
-          if (state.runKind === 'scratch') {
+          // Only consume the finished line when auto-clearing is on. With it
+          // off the list must survive the run, otherwise unchecking the setting
+          // had no visible effect (each step quietly removed its own line).
+          if (state.runKind === 'scratch' && state.automation.clearScratchAfterRun) {
             const source = state.stepSource[index];
             const at = source ? state.scratch.indexOf(source) : -1;
             if (at !== -1) {
@@ -923,7 +925,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         case 'done':
           state.canSkip = false;
           state.canPause = false;
-          // A scratch list is used once: clear it so the next run starts fresh
+          // Auto-clear on: leftovers (skipped lines) go too. Off: keep them all.
           if (state.runKind === 'scratch') {
             if (state.automation.clearScratchAfterRun) {
               state.scratch = [];
