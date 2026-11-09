@@ -684,6 +684,39 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     }
 
     /**
+     * The page's composer.
+     *
+     * `#prompt-textarea` is not always the editable node (some builds keep a
+     * hidden helper), so every candidate must be visible before we write into
+     * it — otherwise the text lands somewhere invisible and "nothing happens".
+     */
+    function resolveEditor() {
+      const isVisible = (el) => {
+        if (!el) return false;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 2 || rect.height < 2) return false;
+        const style = window.getComputedStyle(el);
+        return style.visibility !== 'hidden' && style.display !== 'none';
+      };
+
+      const candidates = [
+        '#prompt-textarea',
+        'div[contenteditable="true"][role="textbox"]',
+        'form div[contenteditable="true"]',
+        '.ProseMirror[contenteditable="true"]',
+        'textarea:not([readonly])',
+      ];
+      for (const selector of candidates) {
+        for (const el of document.querySelectorAll(selector)) {
+          if (host && host.contains(el)) continue;   // never our own input
+          if (isVisible(el)) return el;
+        }
+      }
+      const fallback = UniversalInsert.findVisibleInput ? UniversalInsert.findVisibleInput() : null;
+      return fallback && isVisible(fallback) ? fallback : null;
+    }
+
+    /**
      * Insert one line into the page's composer without sending it.
      *
      * Two gotchas handled here: focus must leave the panel (otherwise the
@@ -695,6 +728,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       const item = state.scratch[index];
       if (!item) return;
 
+      const runner = window.PromptVaultSeriesRunner;
       if (runner && runner.isRunning()) {
         UniversalInsert.showToast(T('insertBusy'), 'error');
         return;
@@ -716,8 +750,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       try { if (root && root.activeElement) root.activeElement.blur(); } catch (err) { /* ignore */ }
 
-      const editor = document.querySelector('#prompt-textarea')
-        || (UniversalInsert.findVisibleInput ? UniversalInsert.findVisibleInput() : null);
+      const editor = resolveEditor();
+      console.log('[PromptVault] insert target:', editor);
       if (!editor) {
         UniversalInsert.showToast(T('errInsert'), 'error');
         return;
@@ -1328,6 +1362,15 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       handle.addEventListener('pointercancel', stop);
     }
 
+    /** Surface an action failure instead of swallowing it. */
+    function reportActionError(err) {
+      console.error('[PromptVault] action failed:', err);
+      const message = err && err.message ? err.message : String(err);
+      if (window.UniversalInsert && UniversalInsert.showToast) {
+        UniversalInsert.showToast(message, 'error');
+      }
+    }
+
     async function mount() {
       if (host) return;
       await loadAutomation();
@@ -1444,7 +1487,13 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         // Checkboxes are handled by `change`, otherwise the state flips twice
         if (target.tagName === 'INPUT') return;
         e.preventDefault();
-        onAction(target.dataset.action, target);
+        // A thrown error used to make the button look "dead" with no feedback
+        try {
+          const ret = onAction(target.dataset.action, target);
+          if (ret && typeof ret.catch === 'function') ret.catch(reportActionError);
+        } catch (err) {
+          reportActionError(err);
+        }
       });
       // Editing a scratch line (inline or in the detail view) writes back to
       // storage, debounced.
