@@ -70,6 +70,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         scratchEmptyHint: '点下面的「＋ 添加一条」，直接写这一条要发的内容',
         scratchRowPlaceholder: '这一条要发的内容…',
         scratchDuplicate: '复制这一条',
+        scratchInsert: '插入这一条',
+        insertBusy: '正在执行，先停止再插入',
         scratchNewRow: '＋ 添加一条',
         scratchList: '执行清单',
         back: '返回',
@@ -120,6 +122,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         scratchEmptyHint: 'Press "+ Add a line" below and type what to send',
         scratchRowPlaceholder: 'What this step should send…',
         scratchDuplicate: 'Duplicate this line',
+        scratchInsert: 'Insert this line',
+        insertBusy: 'A run is in progress — stop it first',
         scratchNewRow: '+ Add a line',
         scratchList: 'Run list',
         back: 'Back',
@@ -320,6 +324,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-srow-tools { display: flex; align-items: center; gap: 2px; }
       .pv-srow.is-text .pv-srow-tools { padding-top: 2px; }
       .pv-mini svg { display: block; }
+      .pv-mini:disabled { opacity: .4; cursor: default; }
+      .pv-btn:disabled { opacity: .45; cursor: default; }
       .pv-del { color: #999; }
       .pv-del:hover { color: #111; }
       .pv-row-tools { display: flex; align-items: center; gap: 6px; }
@@ -470,6 +476,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     const ICONS = {
       up: icon('<polyline points="7 14.5 12 9 17 14.5"></polyline>', 13, 2),
       down: icon('<polyline points="7 9.5 12 15 17 9.5"></polyline>', 13, 2),
+      insert: icon('<line x1="12" y1="4.5" x2="12" y2="12.5"></line><polyline points="8.5 9 12 12.5 15.5 9"></polyline><line x1="5.5" y1="16.5" x2="18.5" y2="16.5"></line>', 13, 2),
       plus: icon('<line x1="12" y1="7.5" x2="12" y2="16.5"></line><line x1="7.5" y1="12" x2="16.5" y2="12"></line>', 13, 1.9),
       edit: icon('<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"></path>', 13, 1.8),
       close: icon('<line x1="8.8" y1="8.8" x2="15.2" y2="15.2"></line><line x1="15.2" y1="8.8" x2="8.8" y2="15.2"></line>', 13, 1.9),
@@ -581,6 +588,9 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       const tools = (index) => `
         <span class="pv-srow-tools">
+          <button class="pv-mini" data-action="scratch-insert" data-index="${index}"
+                  data-tip="${escapeHtml(T('scratchInsert'))}"
+                  ${scratchItemUsable(index) ? '' : 'disabled'}>${ICONS.insert}</button>
           <button class="pv-mini" data-action="scratch-duplicate" data-index="${index}"
                   data-tip="${escapeHtml(T('scratchDuplicate'))}">${ICONS.plus}</button>
           <button class="pv-mini" data-action="scratch-up" data-index="${index}">${ICONS.up}</button>
@@ -660,7 +670,67 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       foot.innerHTML = `
         <div class="pv-actions">
           <button class="pv-btn" data-action="back">${escapeHtml(T('back'))}</button>
+          <button class="pv-btn primary" data-action="scratch-insert"
+                  ${scratchItemUsable(state.detailIndex) ? '' : 'disabled'}>${escapeHtml(T('scratchInsert'))}</button>
         </div>`;
+    }
+
+    /** Is there anything worth inserting in this line? */
+    function scratchItemUsable(index) {
+      const item = state.scratch[index];
+      if (!item) return false;
+      if (typeof item.text === 'string') return Boolean(item.text.trim());
+      return Boolean(state.prompts.get(item.promptId));
+    }
+
+    /**
+     * Insert one line into the page's composer without sending it.
+     *
+     * Two gotchas handled here: focus must leave the panel (otherwise the
+     * insert helper starts from the panel's own button), and the editor is
+     * resolved explicitly instead of trusting "the first visible input".
+     */
+    async function insertScratchItem(index) {
+      if (!Number.isInteger(index)) return;
+      const item = state.scratch[index];
+      if (!item) return;
+
+      if (runner && runner.isRunning()) {
+        UniversalInsert.showToast(T('insertBusy'), 'error');
+        return;
+      }
+
+      let text = '';
+      if (typeof item.text === 'string') {
+        text = item.text;
+      } else {
+        const prompt = state.prompts.get(item.promptId) || await Storage.getPrompt(item.promptId);
+        if (!prompt) {
+          UniversalInsert.showToast(T('missing'), 'error');
+          return;
+        }
+        const values = await Storage.getVariableValues(prompt.id);
+        text = applyVars(prompt.content, values);
+      }
+      if (!String(text).trim()) return;
+
+      try { if (root && root.activeElement) root.activeElement.blur(); } catch (err) { /* ignore */ }
+
+      const editor = document.querySelector('#prompt-textarea')
+        || (UniversalInsert.findVisibleInput ? UniversalInsert.findVisibleInput() : null);
+      if (!editor) {
+        UniversalInsert.showToast(T('errInsert'), 'error');
+        return;
+      }
+
+      const ok = typeof UniversalInsert.insertTextInto === 'function'
+        ? UniversalInsert.insertTextInto(editor, text, { skipAutoSend: true })
+        : UniversalInsert.insertText(text, { skipAutoSend: true });
+
+      if (ok) {
+        // Caret ends up after the inserted text, so Enter is one keystroke away
+        try { editor.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+      }
     }
 
     function growPanelTextarea(el) {
@@ -1027,6 +1097,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           last.focus();
           last.scrollIntoView({ block: 'nearest' });
         }
+        return;
+      }
+      if (action === 'scratch-insert') {
+        const raw = target.dataset.index;
+        const index = raw === undefined ? state.detailIndex : Number(raw);
+        insertScratchItem(index);
         return;
       }
       if (action === 'scratch-duplicate') {
