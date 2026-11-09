@@ -188,6 +188,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         autoIncrementCopy: true,
         showScratchCount: true,
         scratchAutoSave: true,
+        removeAfterInsert: true,
       },
       autoSend: true,
       waitReply: true,
@@ -421,6 +422,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         autoIncrementCopy: a.autoIncrementCopy !== false,
         showScratchCount: a.showScratchCount !== false,
         scratchAutoSave: a.scratchAutoSave !== false,
+        removeAfterInsert: a.removeAfterInsert !== false,
       };
       isChatGptHost = isChatGptPage();
       canAutoSend = isChatGptHost;
@@ -777,6 +779,18 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         if (state.automation.autoSend && typeof UniversalInsert.sendWhenReady === 'function') {
           const sent = await UniversalInsert.sendWhenReady(3000, 100);
           if (!sent) console.warn('[PromptVault] inserted, but no send button was found');
+        }
+
+        // Optional: the line is done, drop it from the list
+        if (state.automation.removeAfterInsert) {
+          const at = state.scratch.indexOf(item);
+          if (at !== -1) {
+            state.scratch.splice(at, 1);
+            commitScratch();
+            // Always land on the list: in the detail view the index just
+            // shifted, so staying there would show the wrong line.
+            renderScratch();
+          }
         }
       }
     }
