@@ -695,42 +695,72 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     /**
      * The page's composer.
      *
-     * `#prompt-textarea` is not always the editable node (some builds keep a
-     * hidden helper), so every candidate must be visible before we write into
-     * it — otherwise the text lands somewhere invisible and "nothing happens".
+     * `#prompt-textarea` is not always the node that accepts input (some builds
+     * keep a transparent helper over it), and writing into that one "succeeds"
+     * while the real composer stays empty. Every candidate is therefore checked
+     * for visible *and* writable, and the contenteditable form field comes first.
      */
     function resolveEditor() {
-      const isVisible = (el) => {
+      const usable = (el) => {
         if (!el) return false;
         const rect = el.getBoundingClientRect();
         if (rect.width < 2 || rect.height < 2) return false;
         const style = window.getComputedStyle(el);
-        return style.visibility !== 'hidden' && style.display !== 'none';
+        if (style.visibility === 'hidden' || style.display === 'none') return false;
+        if (Number(style.opacity) === 0) return false;
+        if (el.getAttribute('aria-hidden') === 'true') return false;
+        if (el.disabled) return false;
+        if (el.tagName === 'TEXTAREA' && el.readOnly) return false;
+        return el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'INPUT';
       };
 
       const candidates = [
-        '#prompt-textarea',
-        'div[contenteditable="true"][role="textbox"]',
         'form div[contenteditable="true"]',
+        'div[contenteditable="true"][role="textbox"]',
         '.ProseMirror[contenteditable="true"]',
+        '#prompt-textarea',
         'textarea:not([readonly])',
       ];
       for (const selector of candidates) {
         for (const el of document.querySelectorAll(selector)) {
           if (host && host.contains(el)) continue;   // never our own input
-          if (isVisible(el)) return el;
+          if (usable(el)) return el;
         }
       }
       const fallback = UniversalInsert.findVisibleInput ? UniversalInsert.findVisibleInput() : null;
-      return fallback && isVisible(fallback) ? fallback : null;
+      return fallback && usable(fallback) ? fallback : null;
+    }
+
+    /** Text currently inside an editor. */
+    function editorText(el) {
+      if (!el) return '';
+      if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return String(el.value || '');
+      return String(el.innerText || el.textContent || '');
+    }
+
+    /** Does the editor really hold what we just inserted? */
+    function editorHas(el, text) {
+      const probe = String(text).replace(/\s+/g, ' ').trim().slice(0, 24);
+      if (!probe) return true;
+      return editorText(el).replace(/\s+/g, ' ').includes(probe);
+    }
+
+    /** Enter still submits on editors that expose no usable send button. */
+    function pressEnter(el) {
+      if (!el) return;
+      ['keydown', 'keypress', 'keyup'].forEach(type => {
+        el.dispatchEvent(new KeyboardEvent(type, {
+          key: 'Enter', code: 'Enter', keyCode: 13, which: 13,
+          bubbles: true, cancelable: true,
+        }));
+      });
     }
 
     /**
-     * Insert one line into the page's composer without sending it.
-     *
-     * Two gotchas handled here: focus must leave the panel (otherwise the
-     * insert helper starts from the panel's own button), and the editor is
-     * resolved explicitly instead of trusting "the first visible input".
+     * Insert one line into the page's composer (and send it when auto-send is
+     * on). The write is verified against the editor itself: reporting success
+     * while the composer stayed empty was the reason a click could look like it
+     * did nothing at all.
      */
     async function insertScratchItem(index) {
       if (!Number.isInteger(index)) return;
@@ -757,41 +787,57 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
       if (!String(text).trim()) return;
 
+      // Focus must leave the panel, otherwise the insert helper starts from
+      // the panel's own button instead of the composer.
       try { if (root && root.activeElement) root.activeElement.blur(); } catch (err) { /* ignore */ }
 
-      const editor = resolveEditor();
-      console.log('[PromptVault] insert target:', editor);
-      if (!editor) {
+      const write = () => {
+        const target = resolveEditor();
+        if (!target) return null;
+        console.log('[PromptVault] insert target:', target);
+        const done = typeof UniversalInsert.insertTextInto === 'function'
+          ? UniversalInsert.insertTextInto(target, text, { skipAutoSend: true })
+          : UniversalInsert.insertText(text, { skipAutoSend: true });
+        return done ? target : null;
+      };
+
+      const settle = () => new Promise(resolve => setTimeout(resolve, 150));
+
+      let editor = write();
+      if (editor && !editorHas(editor, text)) {
+        await settle();
+      }
+      if (!editor || !editorHas(editor, text)) {
+        editor = write();          // one clean retry: React can drop the first write
+        if (editor) await settle();
+      }
+      if (!editor || !editorHas(editor, text)) {
         UniversalInsert.showToast(T('errInsert'), 'error');
-        return;
+        console.warn('[PromptVault] insert did not land on', editor);
+        return;                    // keep the line so nothing is lost
       }
 
-      const ok = typeof UniversalInsert.insertTextInto === 'function'
-        ? UniversalInsert.insertTextInto(editor, text, { skipAutoSend: true })
-        : UniversalInsert.insertText(text, { skipAutoSend: true });
+      try { editor.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
 
-      if (ok) {
-        // Caret ends up after the inserted text, so Enter is one keystroke away
-        try { editor.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
-
-        // Drop the line FIRST: waiting for the send button (up to 3s) used to
-        // leave it on screen long after the text had already gone out.
-        if (state.automation.removeAfterInsert) {
-          const at = state.scratch.indexOf(item);
-          if (at !== -1) {
-            state.scratch.splice(at, 1);
-            commitScratch();
-            // Always land on the list: in the detail view the index just
-            // shifted, so staying there would show the wrong line.
-            renderScratch();
-          }
+      // Confirmed in the composer: drop the line right away (the send round
+      // trip used to keep it on screen for up to 3 more seconds).
+      if (state.automation.removeAfterInsert) {
+        const at = state.scratch.indexOf(item);
+        if (at !== -1) {
+          state.scratch.splice(at, 1);
+          commitScratch();
+          renderScratch();
         }
+      }
 
-        // Then send, exactly like insert-then-send: poll until the composer
-        // button is usable and click it. Off (or no button) leaves the text.
-        if (state.automation.autoSend && typeof UniversalInsert.sendWhenReady === 'function') {
-          const sent = await UniversalInsert.sendWhenReady(3000, 100);
-          if (!sent) console.warn('[PromptVault] inserted, but no send button was found');
+      if (state.automation.autoSend) {
+        let sent = false;
+        if (typeof UniversalInsert.sendWhenReady === 'function') {
+          sent = await UniversalInsert.sendWhenReady(3000, 100);
+        }
+        if (!sent) {
+          pressEnter(editor);
+          console.warn('[PromptVault] no send button found; pressed Enter instead');
         }
       }
     }
