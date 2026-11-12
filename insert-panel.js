@@ -93,6 +93,9 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         missing: '（提示词已删除）',
         scratchDone: '临时清单已完成（已清空）',
         scratchDoneKept: '临时清单已完成',
+        switchLang: '切换到英文',
+        bannerStale: '扩展已更新，当前页面需要刷新后才生效',
+        reloadPage: '刷新页面',
       },
       en: {
         title: 'Series',
@@ -146,10 +149,21 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         missing: '(prompt deleted)',
         scratchDone: 'Scratch list finished (cleared)',
         scratchDoneKept: 'Scratch list finished',
+        switchLang: 'Switch to Chinese',
+        bannerStale: 'The extension was updated — reload this page to continue',
+        reloadPage: 'Reload page',
       },
     };
 
-    const lang = (navigator.language || 'zh').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+    // The UI language follows settings.locale (the extension's own setting),
+    // so the panel and the popup never disagree. Falls back to the browser.
+    const detectLocale = () => ((navigator.language || 'zh').toLowerCase().startsWith('zh') ? 'zh' : 'en');
+    let lang = detectLocale();
+    let localeWritten = false;
+    function setLang(value) {
+      const next = String(value || '').toLowerCase();
+      lang = next ? (next.startsWith('zh') ? 'zh' : 'en') : detectLocale();
+    }
     const T = (key, ...args) => {
       let text = (STR[lang] && STR[lang][key]) || STR.zh[key] || key;
       args.forEach((arg, i) => {
@@ -204,6 +218,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     let panel = null;
     let body = null;
     let tip = null;
+    let banner = null;
     let foot = null;
 
     const STYLE = `
@@ -241,6 +256,25 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         opacity: 0; transition: opacity .12s ease;
       }
       .pv-tip.is-on { opacity: 1; }
+      .pv-lang {
+        flex-shrink: 0; min-width: 26px; height: 24px; padding: 0 6px;
+        border: none; border-radius: 6px; background: transparent;
+        color: #888; font-family: inherit; font-size: 11px; font-weight: 600;
+        line-height: 1; cursor: pointer;
+      }
+      .pv-lang:hover { color: #111; background: rgba(128,128,128,.14); }
+      .pv-banner {
+        display: flex; align-items: center; gap: 8px; padding: 7px 12px;
+        background: #fff8e1; color: #8a6d3b; border-bottom: 1px solid #ffe7a3;
+        font-size: 11px; line-height: 1.4;
+      }
+      .pv-banner.hidden { display: none; }
+      .pv-banner-text { flex: 1; min-width: 0; }
+      .pv-banner-btn {
+        flex-shrink: 0; padding: 3px 8px; border: 1px solid #e0c97f; border-radius: 6px;
+        background: #fff; color: #8a6d3b; font-family: inherit; font-size: 11px;
+        cursor: pointer; white-space: nowrap;
+      }
       .pv-icon-btn {
         display: inline-flex; align-items: center; justify-content: center;
         width: 24px; height: 24px; padding: 0; flex-shrink: 0;
@@ -385,6 +419,9 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         .pv-icon-btn:hover { background: rgba(255, 255, 255, 0.14); color: #f2f2f2; }
         .pv-detail-body { border-color: #2c2c2c; background: #232323; }
         .pv-detail-edit { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
+        .pv-lang:hover { background: rgba(255, 255, 255, 0.14); color: #f2f2f2; }
+        .pv-banner { background: #3a3320; color: #f0d9a0; border-color: #5a4c25; }
+        .pv-banner-btn { background: #2b2b2b; color: #f0d9a0; border-color: #5a4c25; }
       }
     `;
 
@@ -412,6 +449,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     async function loadAutomation() {
       const settings = await Storage.getSettings();
       const a = (settings && settings.automation) || {};
+
+      if (settings && settings.locale) {
+        setLang(settings.locale);
+      } else if (!localeWritten) {
+        // First run: agree on the browser language so both sides match
+        localeWritten = true;
+        try { Storage.saveSettings({ locale: lang }); } catch (err) { /* ignore */ }
+      }
       state.automation = {
         panel: a.panel !== false,
         autoSend: a.autoSend !== false,
@@ -492,6 +537,11 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       if (titleEl) titleEl.textContent = title;
       const backEl = root.querySelector('.pv-back');
       if (backEl) backEl.classList.toggle('is-off', !showBack);
+      const langBtn = root.querySelector('.pv-lang');
+      if (langBtn) {
+        langBtn.textContent = lang === 'zh' ? 'EN' : '中';
+        langBtn.setAttribute('data-tip', T('switchLang'));
+      }
     }
 
     function renderList() {
@@ -764,6 +814,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
      */
     async function insertScratchItem(index) {
       if (!Number.isInteger(index)) return;
+      if (!Storage.isContextAlive()) { showContextBanner(); return; }
       const item = state.scratch[index];
       if (!item) return;
 
@@ -983,6 +1034,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
     /** Run the temporary list (prompts + raw text, no variables in raw text). */
     async function runScratchItems(items) {
+      if (!Storage.isContextAlive()) { showContextBanner(); return; }
       flushScratch();
       const entries = Array.isArray(items) ? items.slice() : [];
       if (!entries.length) return;
@@ -1031,6 +1083,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     }
 
     async function startRun() {
+      if (!Storage.isContextAlive()) { showContextBanner(); return; }
       const series = state.series.find(s => s.id === state.picked);
       if (!series) return;
 
@@ -1309,6 +1362,17 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         if (runner) runner.stop();
         return;
       }
+      if (action === 'toggle-lang') {
+        const next = lang === 'zh' ? 'en' : 'zh';
+        setLang(next);
+        try { Storage.saveSettings({ locale: next }); } catch (err) { /* ignore */ }
+        render();
+        return;
+      }
+      if (action === 'reload-page') {
+        location.reload();
+        return;
+      }
       if (action === 'close') {
         if (state.automation.scratchAutoSave) flushScratch();
         else if (scratchDirty) discardScratch();
@@ -1438,9 +1502,21 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     }
 
     /** Surface an action failure instead of swallowing it. */
+    /** The page's content script is orphaned (extension reloaded): tell the user. */
+    function showContextBanner() {
+      if (!banner || !panel) return;
+      panel.classList.remove('hidden');
+      const text = banner.querySelector('.pv-banner-text');
+      const btn = banner.querySelector('.pv-banner-btn');
+      if (text) text.textContent = T('bannerStale');
+      if (btn) btn.textContent = T('reloadPage');
+      banner.classList.remove('hidden');
+    }
+
     function reportActionError(err) {
       console.error('[PromptVault] action failed:', err);
       const message = err && err.message ? err.message : String(err);
+      if (/Extension context invalidated/i.test(message)) showContextBanner();
       if (window.UniversalInsert && UniversalInsert.showToast) {
         UniversalInsert.showToast(message, 'error');
       }
@@ -1483,6 +1559,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
             </svg>
           </button>
           <span class="pv-title">${escapeHtml(T('title'))}</span>
+          <button class="pv-lang" data-action="toggle-lang"></button>
           <button class="pv-icon-btn pv-x" data-action="close">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
@@ -1539,8 +1616,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       root.addEventListener('pointerdown', hideTip);
       window.addEventListener('scroll', hideTip, true);
 
+      // Stale-context banner: only shown when the extension was reloaded
+      banner = el('div', 'pv-banner hidden');
+      banner.innerHTML = `<span class="pv-banner-text"></span>
+        <button class="pv-banner-btn" data-action="reload-page"></button>`;
+
       body = el('div', 'pv-body');
       foot = el('div', 'pv-foot');
+      panel.appendChild(banner);
       panel.appendChild(body);
       panel.appendChild(foot);
 
@@ -1634,7 +1717,11 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       chrome.storage.onChanged.addListener((changes, area) => {
         if (area !== 'local' || !changes.promptvault_data) return;
 
+        const beforeLang = lang;
         loadAutomation().then(automation => {
+          if (lang !== beforeLang && panel && !panel.classList.contains('hidden')) {
+            render();
+          }
           const runner = window.PromptVaultSeriesRunner;
 
           // Master switch off, or narrowed to one site: drop the panel here

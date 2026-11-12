@@ -46,6 +46,15 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     return String(error?.message || error || '').includes('Extension context invalidated');
   }
 
+  /** Is the extension context still valid in this page? */
+  function isContextAlive() {
+    try {
+      return Boolean(typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id);
+    } catch (error) {
+      return false;
+    }
+  }
+
   function hasStorageAccess() {
     try {
       return Boolean(
@@ -1462,6 +1471,7 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     deleteSeries,
     setSeriesRunList,
     bumpTrailingNumber,
+    isContextAlive,
     getScratchName,
     saveScratchName,
     getScratchRun,

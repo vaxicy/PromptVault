@@ -1075,6 +1075,21 @@
     ]);
   }
 
+  // Language is shared with the in-page panel: changing it there updates the
+  // popup immediately, and vice versa.
+  if (chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener(async (changes, area) => {
+      if (area !== 'local' || !changes.promptvault_data) return;
+      const next = changes.promptvault_data.newValue
+        && changes.promptvault_data.newValue.settings
+        && changes.promptvault_data.newValue.settings.locale;
+      if (!next || next === i18n.getLocale()) return;
+      await i18n.setLocale(next);
+      applyTranslations();
+      await renderAll();
+    });
+  }
+
   async function renderTagsManager() {
     const container = document.getElementById('tags-manager-list');
     const empty = document.getElementById('tags-empty');
