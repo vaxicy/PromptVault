@@ -3974,20 +3974,37 @@
   // from a separate picker dialog. The picker owns the search box, so nothing
   // competes with the line editor for the same input.
 
+  // Switching lists in the popup only changes which one is active.
+  document.addEventListener('DOMContentLoaded', () => {
+    const select = document.getElementById('scratch-list-select');
+    if (!select) return;
+    select.addEventListener('change', async () => {
+      await Storage.setActiveScratchId(select.value);
+      const [lists, activeId, items] = await Promise.all([
+        Storage.getScratchLists(),
+        Storage.getActiveScratchId(),
+        Storage.getScratchRun(),
+      ]);
+      scratchItems = items;
+      renderScratchListSelect(lists, activeId);
+      renderScratch();
+    });
+  });
+
   async function openScratchModal() {
-    const [prompts, folders, items, settings] = await Promise.all([
+    const [prompts, folders, items, settings, lists, activeId] = await Promise.all([
       Storage.getPrompts(),
       Storage.getFolders(),
       Storage.getScratchRun(),
       Storage.getSettings(),
+      Storage.getScratchLists(),
+      Storage.getActiveScratchId(),
     ]);
     scratchAutoInc = !settings || !settings.automation || settings.automation.autoIncrementCopy !== false;
     scratchPrompts = prompts;
     scratchFolders = folders;
     scratchItems = items;
-
-    const titleEl = document.querySelector('#scratch-modal .modal-header h2');
-    if (titleEl) titleEl.textContent = (settings && settings.scratchName) || i18n.t('scratch_title');
+    renderScratchListSelect(lists, activeId);
 
     renderScratch();
     openModal('scratch-modal');
@@ -3995,6 +4012,23 @@
       const first = document.querySelector('#scratch-list .scratch-row-input');
       if (first) first.focus();
     }, 0);
+  }
+
+  /** Fill the list picker: one scratch list per option, active one selected. */
+  function renderScratchListSelect(lists, activeId) {
+    const select = document.getElementById('scratch-list-select');
+    const picker = document.querySelector('.scratch-list-picker');
+    if (!select) return;
+    if (picker) picker.classList.toggle('hidden', !lists.length);
+    select.innerHTML = lists.map(list => {
+      const label = `${list.name || i18n.t('scratch_title')} · ${list.items.length}`;
+      return `<option value="${list.id}">${label}</option>`;
+    }).join('');
+    if (activeId) select.value = activeId;
+
+    const active = lists.find(l => l.id === activeId) || lists[0];
+    const titleEl = document.querySelector('#scratch-modal .modal-header h2');
+    if (titleEl) titleEl.textContent = (active && active.name) || i18n.t('scratch_title');
   }
 
   /** Items that can actually be sent (a text line or a live prompt). */

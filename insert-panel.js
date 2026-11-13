@@ -65,7 +65,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         errSend: '没能发送出去，已暂停',
         errTimeout: '等待超时，已暂停',
         scratch: '临时清单',
-        scratchNew: '＋ 临时',
+        scratchNew: '＋ 新建临时清单',
         scratchEmpty: '清单是空的',
         scratchEmptyHint: '点下面的「＋ 添加一条」，直接写这一条要发的内容',
         scratchRowPlaceholder: '这一条要发的内容…',
@@ -80,7 +80,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         deleteScratch: '删除清单',
         scratchRename: '重命名清单',
         scratchRowHint: '点击进入，添加或编辑条目',
-        scratchNewHint: '打开临时清单，添加或编辑条目',
+        scratchNewHint: '新建一份空清单，可以改名',
         scratchRunHint: '按顺序执行这个清单',
         discardHint: '不保存并返回',
         save: '保存',
@@ -123,7 +123,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         errSend: 'Could not send — paused',
         errTimeout: 'Timed out — paused',
         scratch: 'Scratch list',
-        scratchNew: '+ Scratch',
+        scratchNew: '+ New scratch list',
         scratchEmpty: 'Nothing here yet',
         scratchEmptyHint: 'Press "+ Add a line" below and type what to send',
         scratchRowPlaceholder: 'What this step should send…',
@@ -138,7 +138,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         deleteScratch: 'Delete list',
         scratchRename: 'Rename list',
         scratchRowHint: 'Click to open and edit the lines',
-        scratchNewHint: 'Open the scratch list and edit the lines',
+        scratchNewHint: 'Create an empty list you can rename',
         scratchRunHint: 'Run this list in order',
         discardHint: 'Discard and go back',
         save: 'Save',
@@ -189,8 +189,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       detailIndex: null,   // which scratch entry the detail view shows
       canSkip: false,      // the run is waiting for a reply
       stepSource: [],      // step index → the scratch entry it came from
-      scratchConfirm: false, // first tap on the list row's delete
-      scratchName: '',      // optional name for the scratch list
+      scratchConfirmId: '', // first tap on a list row's delete
+      scratchLists: [],     // every scratch list, newest state from storage
+      activeListId: '',     // which one the editor / run view works on
+      scratchName: '',      // name of the active list
       renamingScratch: false,
       scratchQuery: '',
       runKind: 'series',   // 'series' | 'scratch'
@@ -437,16 +439,24 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     }
 
     async function loadData() {
-      const [seriesList, prompts, scratch] = await Promise.all([
+      const [seriesList, prompts, lists] = await Promise.all([
         Storage.getSeries(),
         Storage.getPrompts(),
-        Storage.getScratchRun(),
+        Storage.getScratchLists(),
       ]);
       // Only series explicitly added to the run list live in this panel
       state.series = seriesList.filter(s => s.inRunList && (s.steps || []).length);
       state.prompts = new Map(prompts.map(p => [p.id, p]));
-      if (!scratchDirty) state.scratch = scratch;   // keep local edits otherwise
-      state.scratchName = await Storage.getScratchName();
+
+      state.scratchLists = lists;
+      if (!lists.some(l => l.id === state.activeListId)) {
+        state.activeListId = lists[0] ? lists[0].id : '';
+      }
+      const active = lists.find(l => l.id === state.activeListId) || null;
+      if (!scratchDirty) {
+        state.scratch = active ? active.items.slice() : [];
+        state.scratchName = active ? active.name : '';
+      }
     }
 
     /** Read the automation settings and mirror them into the panel state. */
@@ -552,32 +562,36 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       state.view = 'list';
       syncHeader(T('title'), false);
 
-      const hasScratch = state.scratch.length > 0;
-      if (!hasScratch) state.scratchConfirm = false;
-      // "名字 · 条数" — the count can be turned off in Settings
-      const scratchLabel = (state.scratchName || T('scratch')) +
-        (state.automation.showScratchCount ? ` · ${state.scratch.length}` : '');
-      const scratchRow = hasScratch
-        ? `<div class="pv-row pv-scratch-row">
-             ${state.renamingScratch
-               ? `<input class="pv-name-input" data-role="scratch-name" maxlength="20"
-                         value="${escapeHtml(state.scratchName)}"
+      const lists = state.scratchLists || [];
+      if (state.scratchConfirmId && !lists.some(l => l.id === state.scratchConfirmId)) {
+        state.scratchConfirmId = '';
+      }
+      const showCount = state.automation.showScratchCount;
+      const scratchRows = lists.map(list => {
+        const confirming = state.scratchConfirmId === list.id;
+        const renaming = state.renamingScratch && state.activeListId === list.id;
+        const label = (list.name || T('scratch')) +
+          (showCount ? ` · ${list.items.length}` : '');
+        return `<div class="pv-row pv-scratch-row">
+             ${renaming
+               ? `<input class="pv-name-input" data-role="scratch-name" data-list="${escapeHtml(list.id)}"
+                         maxlength="20" value="${escapeHtml(list.name)}"
                          placeholder="${escapeHtml(T('scratch'))}">`
-               : `<b class="pv-scratch-name" data-action="scratch-open"
-                      data-tip="${escapeHtml(T('scratchRowHint'))}">${escapeHtml(scratchLabel)}</b>`}
+               : `<b class="pv-scratch-name" data-action="scratch-open" data-list="${escapeHtml(list.id)}"
+                     data-tip="${escapeHtml(T('scratchRowHint'))}">${escapeHtml(label)}</b>`}
              <span class="pv-row-tools">
-               <button class="pv-row-btn" data-action="scratch-run-saved"
+               <button class="pv-row-btn" data-action="scratch-run-saved" data-list="${escapeHtml(list.id)}"
                        data-tip="${escapeHtml(T('scratchRunHint'))}">${escapeHtml(T('start'))}</button>
-               <button class="pv-mini" data-action="scratch-rename"
+               <button class="pv-mini" data-action="scratch-rename" data-list="${escapeHtml(list.id)}"
                        data-tip="${escapeHtml(T('scratchRename'))}">${ICONS.edit}</button>
-               <button class="pv-mini pv-row-del${state.scratchConfirm ? ' is-confirming' : ''}"
-                       data-action="scratch-delete"
-                       data-tip="${escapeHtml(state.scratchConfirm ? T('deleteConfirmHint') : T('deleteScratch'))}">${
-                 state.scratchConfirm ? `<span class="pv-row-del-text">${escapeHtml(T('deleteConfirm'))}</span>` : ICONS.close
+               <button class="pv-mini pv-row-del${confirming ? ' is-confirming' : ''}"
+                       data-action="scratch-delete" data-list="${escapeHtml(list.id)}"
+                       data-tip="${escapeHtml(confirming ? T('deleteConfirmHint') : T('deleteScratch'))}">${
+                 confirming ? `<span class="pv-row-del-text">${escapeHtml(T('deleteConfirm'))}</span>` : ICONS.close
                }</button>
              </span>
-           </div>`
-        : '';
+           </div>`;
+      }).join('');
 
       let rows = '';
       if (state.series.length) {
@@ -587,23 +601,26 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
               <b>${escapeHtml(series.name)}</b>
               <span>${escapeHtml(T('steps', (series.steps || []).length))}</span>
             </button>`).join('');
-      } else if (!hasScratch) {
+      } else if (!lists.length) {
         rows = `<div class="pv-empty">${escapeHtml(T('empty'))}<span>${escapeHtml(T('emptyHint'))}</span></div>`;
       }
 
-      body.innerHTML = scratchRow + rows;
+      body.innerHTML = scratchRows + rows;
 
       const nameInput = body.querySelector('[data-role="scratch-name"]');
       if (nameInput) {
         nameInput.focus();
         nameInput.select();
         let settled = false;
+        const listId = nameInput.dataset.list || state.activeListId;
         const finish = (save) => {
           if (settled) return;
           settled = true;
           if (save) {
-            state.scratchName = nameInput.value.trim().slice(0, 20);
-            Storage.saveScratchName(state.scratchName);
+            const name = nameInput.value.trim().slice(0, 20);
+            state.scratchLists = state.scratchLists.map(l => (l.id === listId ? { ...l, name } : l));
+            if (listId === state.activeListId) state.scratchName = name;
+            Storage.saveScratchListName(listId, name);
           }
           state.renamingScratch = false;
           renderList();
@@ -628,7 +645,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       foot.innerHTML = `
         ${warn}
         <div class="pv-actions">
-          <button class="pv-btn" data-action="scratch-open"
+          <button class="pv-btn" data-action="scratch-create"
                   data-tip="${escapeHtml(T('scratchNewHint'))}">${escapeHtml(T('scratchNew'))}</button>
           ${picked ? `<button class="pv-btn primary" data-action="start">${escapeHtml(T('start'))}</button>` : ''}
         </div>`;
@@ -991,14 +1008,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
     function persistScratch() {
       scratchDirty = false;
-      // An empty list has no name: keeping it would resurface a stale title
-      // the next time an empty list is opened.
-      if (!state.scratch.length && state.scratchName) {
-        state.scratchName = '';
-        try { Storage.saveScratchName(''); } catch (err) { /* ignore */ }
-      }
+      if (!state.activeListId) return;
+      // Keep the in-memory list index in step so the row's count is right
+      state.scratchLists = state.scratchLists.map(list => (list.id === state.activeListId
+        ? { ...list, items: state.scratch.slice(), name: state.scratchName }
+        : list));
       try {
-        Storage.saveScratchRun(state.scratch);
+        Storage.saveScratchItems(state.activeListId, state.scratch);
+        Storage.saveScratchListName(state.activeListId, state.scratchName);
       } catch (err) {
         console.warn('[PromptVault] scratch save failed:', err);
       }
@@ -1017,9 +1034,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         scratchSaveTimer = null;
       }
       scratchDirty = false;
-      const [items, name] = await Promise.all([Storage.getScratchRun(), Storage.getScratchName()]);
-      state.scratch = items;
-      state.scratchName = name;
+      await loadData();
     }
 
     function persistScratchSoon() {
@@ -1242,12 +1257,23 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       // ---- scratch list ----
       if (action === 'scratch-open') {
         if (runner && runner.isRunning()) return;
+        const listId = target.dataset.list || state.activeListId;
         panel.classList.remove('hidden');
+        state.activeListId = listId;
         // Manual mode: reopening always starts from what was saved
         const ready = state.automation.scratchAutoSave
-          ? loadData()
+          ? Storage.setActiveScratchId(listId).then(() => loadData())
           : discardScratch();
         ready.then(() => renderScratch());
+        return;
+      }
+      if (action === 'scratch-create') {
+        if (runner && runner.isRunning()) return;
+        panel.classList.remove('hidden');
+        Storage.createScratchList().then(list => {
+          if (list) state.activeListId = list.id;
+          return loadData();
+        }).then(() => renderScratch());
         return;
       }
       if (action === 'back') {
@@ -1347,7 +1373,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
       if (action === 'scratch-clear') {
         state.scratch = [];
-        state.scratchConfirm = false;
+        state.scratchConfirmId = '';
         persistScratch();   // 清空 is explicit: always write
         renderScratch();
         return;
@@ -1358,23 +1384,22 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         return;
       }
       if (action === 'scratch-rename') {
+        state.activeListId = target.dataset.list || state.activeListId;
         state.renamingScratch = true;
         renderList();
         return;
       }
       if (action === 'scratch-delete') {
-        // Two taps: the first arms it, the second wipes the list
-        if (!state.scratchConfirm) {
-          state.scratchConfirm = true;
+        // Two taps: the first arms that row, the second deletes the list
+        const listId = target.dataset.list || state.activeListId;
+        if (state.scratchConfirmId !== listId) {
+          state.scratchConfirmId = listId;
           renderList();
           return;
         }
-        state.scratch = [];
-        state.scratchConfirm = false;
-        state.scratchName = '';
-        Storage.saveScratchName('');
-        persistScratch();
-        loadData().then(() => renderList());
+        if (runner && runner.isRunning()) runner.stop();
+        state.scratchConfirmId = '';
+        Storage.deleteScratchList(listId).then(() => loadData()).then(() => renderList());
         return;
       }
       if (action === 'scratch-start' || action === 'scratch-run-saved') {
@@ -1383,7 +1408,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           showContextBanner();
           return;
         }
-        if (!runner.isRunning()) runScratchItems(state.scratch);
+        if (runner.isRunning()) return;
+        const listId = target.dataset.list || state.activeListId;
+        const list = state.scratchLists.find(l => l.id === listId);
+        if (!list) return;
+        state.activeListId = list.id;
+        state.scratch = list.items.slice();
+        state.scratchName = list.name;
+        runScratchItems(state.scratch);
         return;
       }
       if (action === 'toggle-pause') {

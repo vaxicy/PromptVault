@@ -799,39 +799,203 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     return out;
   }
 
-  /** The temporary list, newest state. */
-  async function getScratchRun() {
+  // ========== Scratch lists (their own storage key) ==========
+  //
+  // Scratch data used to live inside `settings`, which every caller rewrites as
+  // a whole object — two tabs saving at once silently reverted each other and a
+  // list could "disappear until you reload". It now has its own key so settings
+  // writes can never touch it.
+
+  const SCRATCH_KEY = 'promptvault_scratch';
+  const SCRATCH_VERSION = 2;
+
+  function scratchDefaultName(index) {
+    const zh = ((navigator.language || 'zh').toLowerCase().startsWith('zh'));
+    return zh ? `临时清单${index}` : `Scratch ${index}`;
+  }
+
+  function normalizeScratchList(list) {
+    if (!list || typeof list !== 'object') return null;
+    const id = String(list.id || '').trim();
+    if (!id) return null;
+    return {
+      id,
+      name: String(list.name || '').trim().slice(0, 20),
+      items: normalizeScratchItems(list.items),
+      createdAt: Number(list.createdAt) || Date.now(),
+      updatedAt: Number(list.updatedAt) || Date.now(),
+    };
+  }
+
+  function normalizeScratchState(raw) {
+    const lists = [];
+    if (raw && Array.isArray(raw.lists)) {
+      raw.lists.forEach(list => {
+        const clean = normalizeScratchList(list);
+        if (clean) lists.push(clean);
+      });
+    }
+    let activeId = raw && typeof raw.activeId === 'string' ? raw.activeId : '';
+    if (!lists.some(l => l.id === activeId)) activeId = lists[0] ? lists[0].id : '';
+    return { version: SCRATCH_VERSION, lists, activeId };
+  }
+
+  /** Write and read back: another tab may have written in between. */
+  async function writeScratchState(next) {
+    const payload = { version: SCRATCH_VERSION, lists: next.lists, activeId: next.activeId };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await storageSet({ [SCRATCH_KEY]: payload });
+      const check = await storageGet(SCRATCH_KEY);
+      const got = check[SCRATCH_KEY];
+      if (got && JSON.stringify(got.lists) === JSON.stringify(payload.lists)
+        && (got.activeId || '') === (payload.activeId || '')) {
+        return payload;
+      }
+    }
+    return payload;
+  }
+
+  let scratchChain = Promise.resolve();
+
+  /** Read → modify → write, serialised within this tab. */
+  function mutateScratch(mutator) {
+    const task = scratchChain.then(async () => {
+      const current = await readScratchState();
+      const draft = { lists: current.lists.map(l => ({ ...l })), activeId: current.activeId };
+      mutator(draft);
+      const saved = await writeScratchState(draft);
+      return saved;
+    });
+    scratchChain = task.catch(() => {});
+    return task;
+  }
+
+  async function readScratchState() {
+    const raw = (await storageGet(SCRATCH_KEY))[SCRATCH_KEY];
+    if (raw && Array.isArray(raw.lists) && raw.lists.length) {
+      return normalizeScratchState(raw);
+    }
+    if (raw && raw.version === SCRATCH_VERSION) return normalizeScratchState(raw);
+
+    // Migrate the single list that used to live in settings
     const settings = await getSettings();
-    return normalizeScratchItems(settings && settings.scratchRun);
+    const items = normalizeScratchItems(settings && settings.scratchRun);
+    const name = String((settings && settings.scratchName) || '').trim();
+    if (!items.length && !name) return { version: SCRATCH_VERSION, lists: [], activeId: '' };
+
+    const list = {
+      id: generateId(),
+      name: name || scratchDefaultName(1),
+      items,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    const next = { version: SCRATCH_VERSION, lists: [list], activeId: list.id };
+    return writeScratchState(next);
+  }
+
+  /** All scratch lists, migrated on first read. */
+  async function getScratchLists() {
+    const state = await readScratchState();
+    return state.lists;
+  }
+
+  async function getActiveScratchId() {
+    const state = await readScratchState();
+    return state.activeId;
+  }
+
+  async function setActiveScratchId(id) {
+    return mutateScratch(draft => {
+      if (draft.lists.some(l => l.id === id)) draft.activeId = id;
+    });
+  }
+
+  async function createScratchList(name) {
+    return mutateScratch(draft => {
+      const index = draft.lists.length + 1;
+      const list = {
+        id: generateId(),
+        name: String(name || '').trim().slice(0, 20) || scratchDefaultName(index),
+        items: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      draft.lists.push(list);
+      draft.activeId = list.id;
+    }).then(saved => saved.lists.find(l => l.id === saved.activeId) || null);
+  }
+
+  async function deleteScratchList(id) {
+    return mutateScratch(draft => {
+      draft.lists = draft.lists.filter(l => l.id !== id);
+      if (draft.activeId === id) draft.activeId = draft.lists[0] ? draft.lists[0].id : '';
+    });
+  }
+
+  async function saveScratchItems(listId, items) {
+    const clean = normalizeScratchItems(items);
+    return mutateScratch(draft => {
+      const list = draft.lists.find(l => l.id === listId);
+      if (!list) return;
+      list.items = clean;
+      list.updatedAt = Date.now();
+      draft.activeId = listId;
+    }).then(saved => clean);
+  }
+
+  async function saveScratchListName(listId, name) {
+    const clean = String(name == null ? '' : name).trim().slice(0, 20);
+    return mutateScratch(draft => {
+      const list = draft.lists.find(l => l.id === listId);
+      if (list) {
+        list.name = clean;
+        list.updatedAt = Date.now();
+      }
+    }).then(() => clean);
+  }
+
+  // ---- compatibility wrappers: act on the active list ----
+
+  async function getScratchRun() {
+    const state = await readScratchState();
+    const active = state.lists.find(l => l.id === state.activeId) || state.lists[0];
+    return active ? active.items : [];
   }
 
   async function saveScratchRun(items) {
     const clean = normalizeScratchItems(items);
-    return mutateData(data => {
-      data.settings = { ...data.settings, scratchRun: clean };
+    const state = await readScratchState();
+    const active = state.lists.find(l => l.id === state.activeId) || state.lists[0];
+    if (!active) {
+      // Nothing to write into yet: create the first list *with* these items
+      const list = await createScratchList();
+      if (list) await saveScratchItems(list.id, clean);
       return clean;
-    });
+    }
+    await saveScratchItems(active.id, clean);
+    return clean;
   }
 
   async function clearScratchRun() {
-    return mutateData(data => {
-      data.settings = { ...data.settings, scratchRun: [] };
-    });
+    const state = await readScratchState();
+    const active = state.lists.find(l => l.id === state.activeId) || state.lists[0];
+    if (!active) return null;
+    await saveScratchItems(active.id, []);
+    return null;
   }
 
-  /** Optional display name for the scratch list ('' = the default label). */
   async function getScratchName() {
-    const settings = await getSettings();
-    return String((settings && settings.scratchName) || '').trim();
+    const state = await readScratchState();
+    const active = state.lists.find(l => l.id === state.activeId) || state.lists[0];
+    return active ? active.name : '';
   }
 
-  /** Rename the scratch list; an empty name restores the default label. */
   async function saveScratchName(name) {
-    const clean = String(name == null ? '' : name).trim().slice(0, 20);
-    return mutateData(data => {
-      data.settings = { ...data.settings, scratchName: clean };
-      return clean;
-    });
+    const state = await readScratchState();
+    const active = state.lists.find(l => l.id === state.activeId) || state.lists[0];
+    if (!active) return '';
+    return saveScratchListName(active.id, name);
   }
 
   /**
@@ -1498,6 +1662,13 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     isContextAlive,
     getScratchName,
     saveScratchName,
+    getScratchLists,
+    getActiveScratchId,
+    setActiveScratchId,
+    createScratchList,
+    deleteScratchList,
+    saveScratchItems,
+    saveScratchListName,
     getScratchRun,
     saveScratchRun,
     clearScratchRun,
