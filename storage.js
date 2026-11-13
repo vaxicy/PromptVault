@@ -122,6 +122,23 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     return data[STORAGE_KEY] || cloneData(defaultData);
   }
 
+  // Every settings write is a read-modify-write of the whole data object. Two
+  // overlapping calls each read the *old* copy, so the later write silently
+  // reverts whatever the earlier one added — that is how a scratch list could
+  // disappear after a reload. All such mutations go through this queue.
+  let mutationChain = Promise.resolve();
+
+  function mutateData(mutator) {
+    const task = mutationChain.then(async () => {
+      const data = await getAll();
+      const result = mutator(data);
+      await saveAll(data);
+      return result;
+    });
+    mutationChain = task.catch(() => {});
+    return task;
+  }
+
   /**
    * Save all data to storage
    */
@@ -790,12 +807,16 @@ if (typeof window.PromptVaultStorage === 'undefined') {
 
   async function saveScratchRun(items) {
     const clean = normalizeScratchItems(items);
-    await saveSettings({ scratchRun: clean });
-    return clean;
+    return mutateData(data => {
+      data.settings = { ...data.settings, scratchRun: clean };
+      return clean;
+    });
   }
 
   async function clearScratchRun() {
-    await saveSettings({ scratchRun: [] });
+    return mutateData(data => {
+      data.settings = { ...data.settings, scratchRun: [] };
+    });
   }
 
   /** Optional display name for the scratch list ('' = the default label). */
@@ -807,8 +828,10 @@ if (typeof window.PromptVaultStorage === 'undefined') {
   /** Rename the scratch list; an empty name restores the default label. */
   async function saveScratchName(name) {
     const clean = String(name == null ? '' : name).trim().slice(0, 20);
-    await saveSettings({ scratchName: clean });
-    return clean;
+    return mutateData(data => {
+      data.settings = { ...data.settings, scratchName: clean };
+      return clean;
+    });
   }
 
   /**
@@ -1053,11 +1076,12 @@ if (typeof window.PromptVaultStorage === 'undefined') {
    * Save settings
    */
   async function saveSettings(settings) {
-    const data = await getAll();
-    const merged = { ...data.settings, ...settings };
-    LEGACY_SIDEBAR_SETTING_KEYS.forEach(key => delete merged[key]);
-    data.settings = merged;
-    await saveAll(data);
+    return mutateData(data => {
+      const merged = { ...data.settings, ...settings };
+      LEGACY_SIDEBAR_SETTING_KEYS.forEach(key => delete merged[key]);
+      data.settings = merged;
+      return merged;
+    });
   }
 
   // ========== Variable keyword presets ==========

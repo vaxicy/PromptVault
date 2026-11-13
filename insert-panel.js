@@ -1654,6 +1654,13 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         hideTip();
       });
       root.addEventListener('pointerdown', hideTip);
+
+      // Pending edits (350ms debounce) used to be lost when the tab closed.
+      // Flush on the way out — pagehide fires for close/reload/back.
+      window.addEventListener('pagehide', () => flushScratch());
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) flushScratch();
+      });
       window.addEventListener('scroll', hideTip, true);
 
       // Stale-context banner: only shown when the extension was reloaded
