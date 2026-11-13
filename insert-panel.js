@@ -755,6 +755,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
      * for visible *and* writable, and the contenteditable form field comes first.
      */
     function resolveEditor() {
+      // One resolver for both paths (panel + runner), so they can never
+      // disagree about which node is the composer.
+      if (window.UniversalInsert && UniversalInsert.resolveEditor) {
+        return UniversalInsert.resolveEditor(host);
+      }
+
       const usable = (el) => {
         if (!el) return false;
         const rect = el.getBoundingClientRect();

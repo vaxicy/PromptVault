@@ -34,7 +34,12 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
       {
         id: 'chatgpt',
         test: (host) => hostMatches(/(^|\.)chatgpt\.com$|(^|\.)chat\.openai\.com$/, host),
+        // Same resolver the panel uses: `#prompt-textarea` may be a hidden
+        // helper node, and writing there leaves the composer empty.
         input: () =>
+          (window.UniversalInsert && UniversalInsert.resolveEditor
+            ? UniversalInsert.resolveEditor(document.getElementById('promptvault-panel-host'))
+            : null) ||
           document.querySelector('#prompt-textarea') ||
           document.querySelector('div.ProseMirror[contenteditable="true"]') ||
           document.querySelector('textarea[data-id]'),
@@ -70,7 +75,10 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
       {
         id: 'claude',
         test: (host) => hostMatches(/(^|\.)claude\.ai$/, host),
-        input: () => document.querySelector('div[contenteditable="true"].ProseMirror') ||
+        input: () => (window.UniversalInsert && UniversalInsert.resolveEditor
+            ? UniversalInsert.resolveEditor(document.getElementById('promptvault-panel-host'))
+            : null) ||
+          document.querySelector('div[contenteditable="true"].ProseMirror') ||
           document.querySelector('div[contenteditable="true"]'),
         send: () => document.querySelector('button[aria-label*="Send"]'),
         stop: () => document.querySelector('button[aria-label*="Stop"]'),

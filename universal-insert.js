@@ -29,6 +29,44 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
   /**
    * Find any visible input element on the page (fallback).
    */
+  /**
+   * The page's composer, checked for "visible and writable".
+   *
+   * `#prompt-textarea` is not always the editable node (some builds keep a
+   * hidden helper beside it); writing into that one reports success while the
+   * real composer stays empty. Every candidate is therefore verified.
+   */
+  function resolveEditor(exclude) {
+    const isUsable = (el) => {
+      if (!el) return false;
+      if (exclude && (el === exclude || exclude.contains(el))) return false;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) return false;
+      const style = window.getComputedStyle(el);
+      if (style.visibility === 'hidden' || style.display === 'none') return false;
+      if (Number(style.opacity) === 0) return false;
+      if (el.getAttribute('aria-hidden') === 'true') return false;
+      if (el.disabled) return false;
+      if (el.tagName === 'TEXTAREA' && el.readOnly) return false;
+      return el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'INPUT';
+    };
+
+    const candidates = [
+      'form div[contenteditable="true"]',
+      'div[contenteditable="true"][role="textbox"]',
+      '.ProseMirror[contenteditable="true"]',
+      '#prompt-textarea',
+      'textarea:not([readonly])',
+    ];
+    for (const selector of candidates) {
+      for (const el of document.querySelectorAll(selector)) {
+        if (isUsable(el)) return el;
+      }
+    }
+    const fallback = findVisibleInput();
+    return fallback && isUsable(fallback) ? fallback : null;
+  }
+
   function findVisibleInput() {
     const selectors = [
       'textarea:not([hidden]):not([style*="display: none"])',
@@ -590,6 +628,7 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
   return {
     insertText,
     insertTextInto,
+    resolveEditor,
     sendWhenReady,
     findSendButton,
     getActiveElement,
