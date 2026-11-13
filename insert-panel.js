@@ -96,6 +96,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         switchLang: '切换到英文',
         bannerStale: '扩展已更新，当前页面需要刷新后才生效',
         reloadPage: '刷新页面',
+        errRunStart: '执行没能启动，请刷新页面后重试',
+        runnerMissing: '执行脚本未加载，请刷新页面',
       },
       en: {
         title: 'Series',
@@ -152,6 +154,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         switchLang: 'Switch to Chinese',
         bannerStale: 'The extension was updated — reload this page to continue',
         reloadPage: 'Reload page',
+        errRunStart: 'The run could not start — reload the page and try again',
+        runnerMissing: 'The runner script is missing — reload the page',
       },
     };
 
@@ -1035,6 +1039,16 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     /** Run the temporary list (prompts + raw text, no variables in raw text). */
     async function runScratchItems(items) {
       if (!Storage.isContextAlive()) { showContextBanner(); return; }
+      try {
+        await runScratchItemsInner(items);
+      } catch (err) {
+        console.error('[PromptVault] run failed to start:', err);
+        UniversalInsert.showToast(T('errRunStart'), 'error');
+        showContextBanner();
+      }
+    }
+
+    async function runScratchItemsInner(items) {
       flushScratch();
       const entries = Array.isArray(items) ? items.slice() : [];
       if (!entries.length) return;
@@ -1084,6 +1098,16 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
     async function startRun() {
       if (!Storage.isContextAlive()) { showContextBanner(); return; }
+      try {
+        await startRunInner();
+      } catch (err) {
+        console.error('[PromptVault] run failed to start:', err);
+        UniversalInsert.showToast(T('errRunStart'), 'error');
+        showContextBanner();
+      }
+    }
+
+    async function startRunInner() {
       const series = state.series.find(s => s.id === state.picked);
       if (!series) return;
 
@@ -1200,7 +1224,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         return;
       }
       if (action === 'start') {
-        if (runner && !runner.isRunning()) startRun();
+        if (!runner) {
+          UniversalInsert.showToast(T('runnerMissing'), 'error');
+          showContextBanner();
+          return;
+        }
+        if (!runner.isRunning()) startRun();
         return;
       }
 
@@ -1343,7 +1372,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         return;
       }
       if (action === 'scratch-start' || action === 'scratch-run-saved') {
-        if (runner && !runner.isRunning()) runScratchItems(state.scratch);
+        if (!runner) {
+          UniversalInsert.showToast(T('runnerMissing'), 'error');
+          showContextBanner();
+          return;
+        }
+        if (!runner.isRunning()) runScratchItems(state.scratch);
         return;
       }
       if (action === 'toggle-pause') {
@@ -1634,6 +1668,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       if (head) {
         makeDraggable(head, { ignore: (target) => Boolean(target && target.closest('button')) });
       }
+
+      // The runner comes from another content script: if it is missing, the
+      // page was loaded before an extension update and needs a refresh.
+      if (!window.PromptVaultSeriesRunner) showContextBanner();
 
       root.appendChild(ball);
       root.appendChild(tip);   // last child: never painted under the panel
