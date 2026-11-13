@@ -1006,9 +1006,19 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     let scratchDirty = false;
     let scratchSaveTimer = null;
 
-    function persistScratch() {
+    async function persistScratch() {
       scratchDirty = false;
-      if (!state.activeListId) return;
+      if (!state.activeListId) {
+        // Nothing to write into yet (first edit before any list exists):
+        // create one instead of silently dropping the user's text.
+        const list = await Storage.createScratchList();
+        if (!list) return;
+        state.activeListId = list.id;
+        state.scratchName = list.name;
+        if (!state.scratchLists.some(l => l.id === list.id)) {
+          state.scratchLists.push({ ...list, items: [] });
+        }
+      }
       // Keep the in-memory list index in step so the row's count is right
       state.scratchLists = state.scratchLists.map(list => (list.id === state.activeListId
         ? { ...list, items: state.scratch.slice(), name: state.scratchName }

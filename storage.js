@@ -875,7 +875,25 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     if (raw && Array.isArray(raw.lists) && raw.lists.length) {
       return normalizeScratchState(raw);
     }
-    if (raw && raw.version === SCRATCH_VERSION) return normalizeScratchState(raw);
+    if (raw && raw.version === SCRATCH_VERSION) {
+      // Safety net: every list is gone, but we still hold the last known
+      // content. That combination only happens after a lost update, so put the
+      // lines back instead of showing an empty editor.
+      const backup = raw.backup;
+      if (backup && Array.isArray(backup.items) && backup.items.length) {
+        console.warn('[PromptVault] scratch lists were empty — restoring the backup');
+        const list = {
+          id: generateId(),
+          name: String(backup.name || '').trim() || scratchDefaultName(1),
+          items: normalizeScratchItems(backup.items),
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        const next = { version: SCRATCH_VERSION, lists: [list], activeId: list.id };
+        return writeScratchState(next);
+      }
+      return normalizeScratchState(raw);
+    }
 
     // Migrate the single list that used to live in settings
     const settings = await getSettings();
@@ -930,6 +948,7 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     return mutateScratch(draft => {
       draft.lists = draft.lists.filter(l => l.id !== id);
       if (draft.activeId === id) draft.activeId = draft.lists[0] ? draft.lists[0].id : '';
+      if (!draft.lists.length) delete draft.backup;   // deliberate wipe: no net
     });
   }
 
@@ -941,6 +960,9 @@ if (typeof window.PromptVaultStorage === 'undefined') {
       list.items = clean;
       list.updatedAt = Date.now();
       draft.activeId = listId;
+      if (clean.length) {
+        draft.backup = { name: list.name, items: clean, at: Date.now() };
+      }
     }).then(saved => clean);
   }
 
