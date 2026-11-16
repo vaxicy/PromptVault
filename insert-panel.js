@@ -74,6 +74,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         scratchInsertSend: '插入并发送',
         insertBusy: '正在执行，先停止再插入',
         scratchNewRow: '＋ 添加一条',
+        startFromPrefix: '从第',
+        startFromSuffix: '条开始',
         scratchList: '执行清单',
         back: '返回',
         clear: '清空',
@@ -132,6 +134,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         scratchInsertSend: 'Insert and send',
         insertBusy: 'A run is in progress — stop it first',
         scratchNewRow: '+ Add a line',
+        startFromPrefix: 'Start from',
+        startFromSuffix: '',
         scratchList: 'Run list',
         back: 'Back',
         clear: 'Clear',
@@ -190,6 +194,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       canSkip: false,      // the run is waiting for a reply
       stepSource: [],      // step index → the scratch entry it came from
       scratchConfirmId: '', // first tap on a list row's delete
+      startFrom: 1,         // which line the next run starts at
+      runFrom: 1,           // where the current run started
       scratchLists: [],     // every scratch list, newest state from storage
       activeListId: '',     // which one the editor / run view works on
       scratchName: '',      // name of the active list
@@ -389,6 +395,16 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
       .pv-sub-action:hover { color: #111; }
       .pv-run-title { font-size: 11px; color: #888; margin-bottom: 4px; }
+      .pv-from {
+        display: flex; align-items: center; gap: 6px;
+        font-size: 11px; color: #888; margin-bottom: 8px;
+      }
+      .pv-from-select {
+        height: 24px; padding: 0 4px; border: 1px solid #ddd; border-radius: 6px;
+        background: #fff; color: #111; font-family: inherit; font-size: 11px;
+        cursor: pointer;
+      }
+      .pv-from-select:disabled { opacity: .45; cursor: default; }
       .pv-add-line {
         width: 100%; min-height: 30px; margin-bottom: 8px;
         border: 1px dashed #ccc; border-radius: 8px; background: transparent;
@@ -416,6 +432,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         .pv-row span, .pv-progress, .pv-empty { color: #9a9a9a; }
         .pv-btn { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
         .pv-add-line { border-color: #3a3a3a; color: #9a9a9a; }
+        .pv-from-select { background: #232323; color: #f2f2f2; border-color: #3a3a3a; }
         .pv-add-line:hover { border-color: #f2f2f2; color: #f2f2f2; }
         .pv-btn.primary { background: #f2f2f2; color: #111; border-color: #f2f2f2; }
         .pv-status { color: #ddd; }
@@ -702,7 +719,18 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         <div class="pv-slist">${rows}</div>`;
 
       const manual = !state.automation.scratchAutoSave;
+      const total = state.scratch.length;
+      const from = Math.min(Math.max(1, state.startFrom || 1), Math.max(1, total));
+      state.startFrom = from;
+      const fromOptions = Array.from({ length: total }, (_, i) => i + 1)
+        .map(n => `<option value="${n}"${n === from ? ' selected' : ''}>${n}</option>`)
+        .join('');
       foot.innerHTML = `
+        <div class="pv-from">
+          <span>${escapeHtml(T('startFromPrefix'))}</span>
+          <select class="pv-from-select" ${total ? '' : 'disabled'}>${fromOptions}</select>
+          <span>${escapeHtml(T('startFromSuffix'))}</span>
+        </div>
         <button class="pv-add-line" data-action="scratch-new">${escapeHtml(T('scratchNewRow'))}</button>
         <div class="pv-actions">
           ${manual
@@ -1214,7 +1242,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           state.canPause = false;
           // Auto-clear on: leftovers (skipped lines) go too. Off: keep them all.
           if (state.runKind === 'scratch') {
-            if (state.automation.clearScratchAfterRun) {
+            // Lines above the start point were never executed: keep them
+            if (state.automation.clearScratchAfterRun && state.runFrom <= 1) {
               state.scratch = [];
               Storage.clearScratchRun();
               setRunStatus(T('scratchDone'), '');
@@ -1270,6 +1299,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         const listId = target.dataset.list || state.activeListId;
         panel.classList.remove('hidden');
         state.activeListId = listId;
+        state.startFrom = 1;   // every open starts at the top again
         // Manual mode: reopening always starts from what was saved
         const ready = state.automation.scratchAutoSave
           ? Storage.setActiveScratchId(listId).then(() => loadData())
@@ -1280,6 +1310,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       if (action === 'scratch-create') {
         if (runner && runner.isRunning()) return;
         panel.classList.remove('hidden');
+        state.startFrom = 1;
         Storage.createScratchList().then(list => {
           if (list) state.activeListId = list.id;
           return loadData();
@@ -1421,11 +1452,21 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         if (runner.isRunning()) return;
         const listId = target.dataset.list || state.activeListId;
         const list = state.scratchLists.find(l => l.id === listId);
-        if (!list) return;
-        state.activeListId = list.id;
-        state.scratch = list.items.slice();
-        state.scratchName = list.name;
-        runScratchItems(state.scratch);
+        if (list) {
+          state.activeListId = list.id;
+          state.scratch = list.items.slice();
+          state.scratchName = list.name;
+        }
+        // "Start from line N" only applies when the run is launched from the
+        // editor; launching from the list row always starts at the top.
+        const fromEditor = state.view === 'scratch';
+        const from = fromEditor
+          ? Math.min(Math.max(1, state.startFrom || 1), Math.max(1, state.scratch.length))
+          : 1;
+        const items = from > 1 ? state.scratch.slice(from - 1) : state.scratch.slice();
+        if (!items.length) return;
+        state.runFrom = from;
+        runScratchItems(items);
         return;
       }
       if (action === 'toggle-pause') {
@@ -1696,6 +1737,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         hideTip();
       });
       root.addEventListener('pointerdown', hideTip);
+      root.addEventListener('change', (e) => {
+        if (!e.target.classList.contains('pv-from-select')) return;
+        state.startFrom = Number(e.target.value) || 1;
+      });
 
       // Pending edits (350ms debounce) used to be lost when the tab closed.
       // Flush on the way out — pagehide fires for close/reload/back.
@@ -1797,6 +1842,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
             return;
           }
           state.scratch = items;
+          state.runFrom = 1;   // launched from the popup: always the whole list
           respond({ ok: true });
           runScratchItems(items);
         })();
