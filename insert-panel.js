@@ -1517,6 +1517,20 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
     }
 
+    const BALL_SIZE = 40;
+    const EDGE_GAP = 8;
+
+    /** Keep the ball fully inside the viewport (dragging used to push it off). */
+    function clampPosition() {
+      const vw = window.innerWidth || 0;
+      const vh = window.innerHeight || 0;
+      const maxRight = Math.max(EDGE_GAP, vw - BALL_SIZE - EDGE_GAP);
+      const maxBottom = Math.max(EDGE_GAP, vh - BALL_SIZE - EDGE_GAP);
+      state.position.right = Math.min(Math.max(EDGE_GAP, state.position.right), maxRight);
+      state.position.bottom = Math.min(Math.max(EDGE_GAP, state.position.bottom), maxBottom);
+      return state.position;
+    }
+
     function saveOptions() {
       Storage.saveSettings({
         insertPanel: {
@@ -1529,6 +1543,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     function applyPosition() {
       const ball = root.querySelector('.pv-ball');
       if (!ball) return;
+      clampPosition();
       ball.style.right = state.position.right + 'px';
       ball.style.bottom = state.position.bottom + 'px';
       placePanel();
@@ -1536,31 +1551,42 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
     function placePanel() {
       if (!panel) return;
+      clampPosition();
+
+      const gap = 8;
+      const ball = BALL_SIZE;
+      const margin = EDGE_GAP;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+
+      // Horizontal: never let the 300px panel hang off the left edge
+      const width = panel.offsetWidth || 300;
+      const maxRight = Math.max(margin, vw - width - margin);
+      state.position.right = Math.min(Math.max(margin, state.position.right), maxRight);
       panel.style.right = state.position.right + 'px';
 
-      // Measure the panel instead of guessing its height: the old code assumed
-      // 380px, so a short panel floated far above the ball.
-      const gap = 8;                                   // ball → panel spacing
-      const ball = 40;                                 // .pv-ball height
-      const yBottom = window.innerHeight - state.position.bottom;
+      const yBottom = vh - state.position.bottom;
       const yTop = yBottom - ball;
       const h = panel.offsetHeight || 300;
 
-      const roomAbove = yTop - gap - 12;               // 12 = viewport margin
-      const roomBelow = window.innerHeight - 12 - yBottom - gap;
+      const roomAbove = yTop - gap - margin;
+      const roomBelow = vh - margin - yBottom - gap;
 
-      if (roomAbove >= h || roomAbove >= roomBelow) {
+      if (h <= roomAbove) {
         // Above the ball, hugging it
-        panel.style.bottom = (state.position.bottom + ball + gap) + 'px';
+        panel.style.maxHeight = '';
         panel.style.top = 'auto';
-      } else if (roomBelow >= h) {
+        panel.style.bottom = (state.position.bottom + ball + gap) + 'px';
+      } else if (h <= roomBelow) {
         // Below the ball when there is no headroom
+        panel.style.maxHeight = '';
+        panel.style.bottom = 'auto';
         panel.style.top = (yBottom + gap) + 'px';
-        panel.style.bottom = 'auto';
       } else {
-        // Nowhere fits: anchor at the top edge of the viewport
-        panel.style.top = '12px';
+        // Neither side fits: pin to the top and cap the height so it scrolls
         panel.style.bottom = 'auto';
+        panel.style.top = margin + 'px';
+        panel.style.maxHeight = Math.max(140, vh - margin * 2) + 'px';
       }
     }
 
@@ -1603,8 +1629,9 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         const dy = e.clientY - startY;
         if (!moved && Math.abs(dx) + Math.abs(dy) < 5) return;
         moved = true;
-        state.position.right = Math.max(8, state.position.right - dx);
-        state.position.bottom = Math.max(8, state.position.bottom - dy);
+        state.position.right -= dx;
+        state.position.bottom -= dy;
+        clampPosition();
         startX = e.clientX;
         startY = e.clientY;
         applyPosition();
@@ -1750,6 +1777,17 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       });
       window.addEventListener('scroll', hideTip, true);
 
+      // Rotation / zoom / sidebar resize all change the viewport
+      window.addEventListener('resize', () => {
+        clampPosition();
+        const ballEl = root && root.querySelector('.pv-ball');
+        if (ballEl) {
+          ballEl.style.right = state.position.right + 'px';
+          ballEl.style.bottom = state.position.bottom + 'px';
+        }
+        placePanel();
+      });
+
       // Stale-context banner: only shown when the extension was reloaded
       banner = el('div', 'pv-banner hidden');
       banner.innerHTML = `<span class="pv-banner-text"></span>
@@ -1805,6 +1843,16 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       });
 
       makeDraggable(ball, { onTap: () => onAction('open') });
+      // Rescue hatch: if the ball ever ends up somewhere unreachable, a
+      // double click puts it back in the corner.
+      ball.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        state.position = { right: 18, bottom: 96 };
+        clampPosition();
+        applyPosition();
+        saveOptions();
+      });
       applyPosition();
 
       const settings = await Storage.getSettings();
