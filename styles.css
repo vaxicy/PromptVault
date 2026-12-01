@@ -1524,22 +1524,30 @@ body {
 .hidden-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   position: relative;
-  /* the badge sits at the right edge: give it less padding than the icon side
-     so the gap to the checkbox matches the checkbox→plus gap */
-  padding-right: 6px;
+}
+
+/* The toolbar rule `.tab-header-right .secondary-btn.compact` sets its own
+   padding (5px 8px) and outranks a plain `.hidden-chip`, so the padding has to
+   be set from the same specificity to actually apply. Right inset is 1px
+   smaller than the checkbox side to equalise the ink gaps. */
+.tab-header-right .hidden-chip {
+  padding-left: 8px;
+  padding-right: 7px;
 }
 
 .hidden-chip #hidden-count:not(:empty) {
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: var(--accent-color, #111);
-  color: #fff;
-  font-size: 10px;
-  line-height: 16px;
+  /* plain muted text: a filled dot next to the light icons looked like a
+     second accent competing with the primary + button */
+  min-width: 8px;
+  height: auto;
+  padding: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
   text-align: center;
 }
 
