@@ -1020,6 +1020,43 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     return saveScratchListName(active.id, name);
   }
 
+  /** Hide or unhide one prompt. Hidden prompts stay in storage. */
+  async function setPromptHidden(id, hidden) {
+    return mutateData(data => {
+      const prompt = (data.prompts || []).find(p => p.id === id);
+      if (!prompt) return null;
+      if (hidden) {
+        prompt.hidden = true;
+        prompt.hiddenAt = Date.now();
+      } else {
+        delete prompt.hidden;
+        delete prompt.hiddenAt;
+      }
+      return prompt;
+    });
+  }
+
+  /** Hide or unhide several prompts at once (batch mode). */
+  async function setPromptsHidden(ids, hidden) {
+    const wanted = new Set((ids || []).filter(Boolean));
+    if (!wanted.size) return 0;
+    return mutateData(data => {
+      let changed = 0;
+      (data.prompts || []).forEach(prompt => {
+        if (!wanted.has(prompt.id)) return;
+        changed += 1;
+        if (hidden) {
+          prompt.hidden = true;
+          prompt.hiddenAt = Date.now();
+        } else {
+          delete prompt.hidden;
+          delete prompt.hiddenAt;
+        }
+      });
+      return changed;
+    });
+  }
+
   /**
    * Show / hide a series in the in-page run panel. Deliberately does NOT touch
    * updatedAt: toggling this must not reshuffle the series list.
@@ -1682,6 +1719,8 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     setSeriesRunList,
     bumpTrailingNumber,
     isContextAlive,
+    setPromptHidden,
+    setPromptsHidden,
     getScratchName,
     saveScratchName,
     getScratchLists,

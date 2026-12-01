@@ -98,6 +98,14 @@
             <span id="folder-breadcrumb-wrap"></span>
           </div>
           <div class="tab-header-right">
+            <button id="btn-show-hidden" class="secondary-btn compact hidden-chip" data-tooltip="已隐藏的提示词" data-i18n-tooltip="hidden_chip" data-tooltip-placement="bottom" aria-label="已隐藏的提示词">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path>
+                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+                <line x1="1" y1="1" x2="23" y2="23"></line>
+              </svg>
+              <span id="hidden-count"></span>
+            </button>
             <button id="btn-batch-manage" class="secondary-btn compact" data-tooltip="批量管理" data-tooltip-placement="bottom" aria-label="批量管理">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="9 11 12 14 22 4"></polyline>
@@ -149,6 +157,8 @@
               </select>
               <button id="btn-batch-move" class="primary-btn" disabled data-i18n="btn_batch_move">移动</button>
             </div>
+            <span class="batch-divider" aria-hidden="true"></span>
+            <button id="btn-batch-hide" class="batch-text-btn" data-i18n="btn_batch_hide">隐藏</button>
             <span class="batch-divider" aria-hidden="true"></span>
             <button id="btn-batch-series" class="batch-text-btn" data-i18n="btn_batch_series">加入系列</button>
             <span class="batch-divider" aria-hidden="true"></span>

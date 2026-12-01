@@ -16,7 +16,8 @@
   let editingPromptId = null;
   let editingFolderId = null;
   let currentFolderFilter = null;
-  let isBatchMode = false;
+  let showHiddenOnly = false;   // list shows only hidden prompts
+let isBatchMode = false;
   let selectedPromptIds = new Set();
   let recentUsageCollapsed = false;
   let currentSortMode = 'smart'; // smart | updatedAt | createdAt | title | usageCount
@@ -129,6 +130,7 @@
   await loadAllTags();
   initTagInput();
   await renderAll();
+  updateHiddenButton();
 
   // Event Listeners
   initEventListeners();
@@ -385,6 +387,8 @@
 
     // Batch manage button
     document.getElementById('btn-batch-manage').addEventListener('click', toggleBatchMode);
+    document.getElementById('btn-show-hidden')?.addEventListener('click', toggleHiddenView);
+    document.getElementById('btn-batch-hide')?.addEventListener('click', hideSelectedPrompts);
     document.getElementById('btn-batch-cancel').addEventListener('click', exitBatchMode);
     document.getElementById('btn-batch-move').addEventListener('click', batchMoveToFolder);
     document.getElementById('btn-batch-series')?.addEventListener('click', openBatchSeriesModal);
@@ -845,7 +849,9 @@
       prompts = await Storage.getPrompts();
     }
 
-    return prompts;
+    // Hidden prompts live in their own view, so near-duplicates cannot be
+    // clicked by accident.
+    return prompts.filter(p => (showHiddenOnly ? p.hidden === true : p.hidden !== true));
   }
 
   /**
@@ -898,6 +904,63 @@
       </svg>`;
     document.getElementById('batch-actions-bar').classList.add('hidden');
     renderPrompts();
+  }
+
+  /** Hide one prompt (or restore it) and offer a 3-second undo. */
+  async function togglePromptHidden(id) {
+    const prompts = await Storage.getPrompts();
+    const prompt = prompts.find(item => item.id === id);
+    if (!prompt) return;
+    const hidden = !prompt.hidden;
+
+    await Storage.setPromptHidden(id, hidden);
+    await renderPrompts();
+    updateHiddenButton();
+
+    showToast(
+      hidden ? i18n.t('toast_prompt_hidden') : i18n.t('toast_prompt_restored'),
+      'success',
+      hidden ? { label: i18n.t('btn_undo'), onClick: () => togglePromptHidden(id) } : null,
+    );
+  }
+
+  /** Hide every prompt selected in batch mode. */
+  async function hideSelectedPrompts() {
+    const ids = [...selectedPromptIds];
+    if (!ids.length) return;
+    await Storage.setPromptsHidden(ids, true);
+    exitBatchMode();
+    await renderPrompts();
+    updateHiddenButton();
+    showToast(i18n.t('toast_batch_hidden', ids.length), 'success', {
+      label: i18n.t('btn_undo'),
+      onClick: async () => {
+        await Storage.setPromptsHidden(ids, false);
+        await renderPrompts();
+        updateHiddenButton();
+      },
+    });
+  }
+
+  /** Keep the "hidden" chip in sync with the stored data. */
+  async function updateHiddenButton() {
+    const btn = document.getElementById('btn-show-hidden');
+    if (!btn) return;
+    const prompts = await Storage.getPrompts();
+    const count = prompts.filter(item => item.hidden).length;
+    const badge = document.getElementById('hidden-count');
+    if (badge) badge.textContent = count ? String(count) : '';
+    btn.classList.toggle('active', showHiddenOnly);
+    btn.classList.toggle('has-items', count > 0);
+    btn.disabled = count === 0 && !showHiddenOnly;
+  }
+
+  /** Switch between the normal list and the "only hidden" list. */
+  async function toggleHiddenView() {
+    showHiddenOnly = !showHiddenOnly;
+    if (showHiddenOnly && isBatchMode) exitBatchMode();
+    await renderPrompts();
+    updateHiddenButton();
   }
 
   /**
@@ -1935,7 +1998,7 @@
         emptyState.querySelector('.empty-hint').textContent = i18n.t('empty_filter_hint');
         if (emptyActionBtn) emptyActionBtn.textContent = i18n.t('empty_action_view_all');
       } else {
-        emptyState.querySelector('p').textContent = i18n.t('empty_no_prompts');
+        emptyState.querySelector('p').textContent = showHiddenOnly ? i18n.t('empty_no_hidden') : i18n.t('empty_no_prompts');
         emptyState.querySelector('.empty-hint').textContent = i18n.t('empty_prompts_hint');
         if (emptyActionBtn) emptyActionBtn.textContent = i18n.t('empty_action_new_prompt');
       }
@@ -2020,7 +2083,21 @@
                     <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24z"></path>
                   </svg>
                 </button>
-                <button class="prompt-card-action delete" ${tooltipAttrs(i18n.t('btn_delete'))} data-id="${prompt.id}">
+                <button class="prompt-card-action hide ${prompt.hidden ? 'active' : ''}" ${tooltipAttrs(prompt.hidden ? i18n.t('btn_restore') : i18n.t('btn_hide'))} data-id="${prompt.id}">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    ${prompt.hidden
+                      ? '<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"></path><circle cx="12" cy="12" r="3"></circle>'
+                      : '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path><line x1="1" y1="1" x2="23" y2="23"></line>'}
+                  </svg>
+                </button>
+                <button class="prompt-card-action hide ${prompt.hidden ? 'active' : ''}" ${tooltipAttrs(prompt.hidden ? i18n.t('btn_restore') : i18n.t('btn_hide'))} data-id="${prompt.id}">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  ${prompt.hidden
+                    ? '<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"></path><circle cx="12" cy="12" r="3"></circle>'
+                    : '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path><line x1="1" y1="1" x2="23" y2="23"></line>'}
+                </svg>
+              </button>
+              <button class="prompt-card-action delete" ${tooltipAttrs(i18n.t('btn_delete'))} data-id="${prompt.id}">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="3 6 5 6 21 6"></polyline>
                     <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -2084,7 +2161,14 @@
         });
       });
 
-      container.querySelectorAll('.prompt-card-action.delete').forEach(btn => {
+            container.querySelectorAll('.prompt-card-action.hide').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          await togglePromptHidden(btn.dataset.id);
+        });
+      });
+
+container.querySelectorAll('.prompt-card-action.delete').forEach(btn => {
         btn.addEventListener('click', async (e) => {
           e.stopPropagation();
           confirmDelete('prompt', btn.dataset.id);
@@ -2234,6 +2318,13 @@
                       <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24z"></path>
                     </svg>
                   </button>
+                  <button class="prompt-card-action hide ${prompt.hidden ? 'active' : ''}" ${tooltipAttrs(prompt.hidden ? i18n.t('btn_restore') : i18n.t('btn_hide'))} data-id="${prompt.id}">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                      ${prompt.hidden
+                        ? '<path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"></path><circle cx="12" cy="12" r="3"></circle>'
+                        : '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"></path><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path><line x1="1" y1="1" x2="23" y2="23"></line>'}
+                    </svg>
+                  </button>
                   <button class="prompt-card-action delete" ${tooltipAttrs(i18n.t('btn_delete'))} data-id="${prompt.id}">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <polyline points="3 6 5 6 21 6"></polyline>
@@ -2312,7 +2403,14 @@
         });
       });
 
-      container.querySelectorAll('.prompt-card-action.delete').forEach(btn => {
+            container.querySelectorAll('.prompt-card-action.hide').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          await togglePromptHidden(btn.dataset.id);
+        });
+      });
+
+container.querySelectorAll('.prompt-card-action.delete').forEach(btn => {
         btn.addEventListener('click', async (e) => {
           e.stopPropagation();
           await confirmDelete('prompt', btn.dataset.id);
@@ -2697,7 +2795,7 @@
     const container = document.getElementById('pinned-list');
     const emptyState = document.getElementById('pinned-empty');
     const prompts = await Storage.getPrompts();
-    const pinned = prompts.filter(p => p.pinned);
+    const pinned = prompts.filter(p => p.pinned && !p.hidden);
 
     if (pinned.length === 0) {
       container.innerHTML = '';
@@ -2819,7 +2917,14 @@
         renderAll();
       });
     });
-    container.querySelectorAll('.prompt-card-action.delete').forEach(btn => {
+          container.querySelectorAll('.prompt-card-action.hide').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          await togglePromptHidden(btn.dataset.id);
+        });
+      });
+
+container.querySelectorAll('.prompt-card-action.delete').forEach(btn => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
         await confirmDelete('prompt', btn.dataset.id);
@@ -2860,7 +2965,7 @@
 
     const prompts = await Storage.getPrompts();
     const recent = prompts
-      .filter(p => p.lastUsedAt > 0)
+      .filter(p => p.lastUsedAt > 0 && !p.hidden)
       .sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))
       .slice(0, 5);
 
@@ -4143,7 +4248,7 @@
 
   // ---- picker dialog (library search lives here, not next to the editor) ----
   async function openScratchPicker() {
-    scratchPickerPrompts = await Storage.getPrompts();
+    scratchPickerPrompts = (await Storage.getPrompts()).filter(p => !p.hidden);
     const search = document.getElementById('scratch-picker-search');
     if (search) {
       search.value = '';
