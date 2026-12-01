@@ -334,7 +334,7 @@ body {
 .tab-header-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 /* Buttons */
@@ -1524,18 +1524,11 @@ body {
 .hidden-chip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  justify-content: center;
+  gap: 2px;
   position: relative;
 }
 
-/* The toolbar rule `.tab-header-right .secondary-btn.compact` sets its own
-   padding (5px 8px) and outranks a plain `.hidden-chip`, so the padding has to
-   be set from the same specificity to actually apply. Right inset is 1px
-   smaller than the checkbox side to equalise the ink gaps. */
-.tab-header-right .hidden-chip {
-  padding-left: 8px;
-  padding-right: 7px;
-}
 
 .hidden-chip #hidden-count:not(:empty) {
   /* plain muted text: a filled dot next to the light icons looked like a
@@ -2029,10 +2022,17 @@ select.pv-select-native {
 
 /* Tab header button overrides - compact & aligned */
 .tab-header-right .secondary-btn.compact {
-  padding: 5px 8px;
+  /* square hit area: the hover box then matches the icon footprint exactly,
+     instead of being wider on one side and making the gaps look uneven */
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
   font-size: 12px;
   font-weight: 400;
-  height: 30px;
   background: transparent;
   color: var(--text-secondary);
   border-color: transparent;
@@ -2040,7 +2040,7 @@ select.pv-select-native {
 
 .tab-header-right .secondary-btn.compact:hover {
   background: var(--bg-hover);
-  border-color: var(--border-color);
+  border-color: transparent;
   color: var(--text-primary);
 }
 
