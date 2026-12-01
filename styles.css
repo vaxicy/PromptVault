@@ -331,6 +331,16 @@ body {
   gap: 8px;
 }
 
+/* Every button in the prompts toolbar shares one 30px row */
+.tab-header-right .secondary-btn.compact,
+.tab-header-right .hidden-chip {
+  height: 30px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .tab-header-right {
   display: flex;
   align-items: center;
@@ -1529,14 +1539,15 @@ body {
 }
 
 .hidden-chip #hidden-count:not(:empty) {
-  min-width: 16px;
-  height: 16px;
+  min-width: 15px;
+  height: 15px;
   padding: 0 4px;
   border-radius: 8px;
-  background: var(--accent-color, #111);
-  color: #fff;
+  background: var(--accent-primary);
+  color: var(--accent-contrast);
   font-size: 10px;
-  line-height: 16px;
+  font-weight: 600;
+  line-height: 15px;
   text-align: center;
 }
 
