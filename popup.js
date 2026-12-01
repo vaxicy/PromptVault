@@ -2086,15 +2086,15 @@ let isBatchMode = false;
                 <button class="prompt-card-action hide ${prompt.hidden ? 'active' : ''}" ${tooltipAttrs(prompt.hidden ? i18n.t('btn_restore') : i18n.t('btn_hide'))} data-id="${prompt.id}">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     ${prompt.hidden
-                      ? '<path d="M3 12C5.5 8.7 8.4 7 12 7c3.6 0 6.5 1.7 9 5-2.5 3.3-5.4 5-9 5s-6.5-1.7-9-5Z"></path><circle cx="12" cy="12" r="2.2"></circle>'
-                      : '<path d="M3 12C5.5 8.7 8.4 7 12 7c3.6 0 6.5 1.7 9 5-2.5 3.3-5.4 5-9 5s-6.5-1.7-9-5Z"></path><circle cx="12" cy="12" r="2.2"></circle><line x1="5" y1="5" x2="19" y2="19"></line>'}
+                      ? '<path d="M4.5 12C6.8 9.2 9.3 7.8 12 7.8c2.7 0 5.2 1.4 7.5 4.2-2.3 2.8-4.8 4.2-7.5 4.2s-5.2-1.4-7.5-4.2Z"></path><circle cx="12" cy="12" r="2.3"></circle>'
+                      : '<path d="M4.5 12C6.8 9.2 9.3 7.8 12 7.8c2.7 0 5.2 1.4 7.5 4.2-2.3 2.8-4.8 4.2-7.5 4.2s-5.2-1.4-7.5-4.2Z"></path><circle cx="12" cy="12" r="2.3"></circle><line x1="5.5" y1="5.5" x2="18.5" y2="18.5"></line>'}
                   </svg>
                 </button>
                 <button class="prompt-card-action hide ${prompt.hidden ? 'active' : ''}" ${tooltipAttrs(prompt.hidden ? i18n.t('btn_restore') : i18n.t('btn_hide'))} data-id="${prompt.id}">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   ${prompt.hidden
-                    ? '<path d="M3 12C5.5 8.7 8.4 7 12 7c3.6 0 6.5 1.7 9 5-2.5 3.3-5.4 5-9 5s-6.5-1.7-9-5Z"></path><circle cx="12" cy="12" r="2.2"></circle>'
-                    : '<path d="M3 12C5.5 8.7 8.4 7 12 7c3.6 0 6.5 1.7 9 5-2.5 3.3-5.4 5-9 5s-6.5-1.7-9-5Z"></path><circle cx="12" cy="12" r="2.2"></circle><line x1="5" y1="5" x2="19" y2="19"></line>'}
+                    ? '<path d="M4.5 12C6.8 9.2 9.3 7.8 12 7.8c2.7 0 5.2 1.4 7.5 4.2-2.3 2.8-4.8 4.2-7.5 4.2s-5.2-1.4-7.5-4.2Z"></path><circle cx="12" cy="12" r="2.3"></circle>'
+                    : '<path d="M4.5 12C6.8 9.2 9.3 7.8 12 7.8c2.7 0 5.2 1.4 7.5 4.2-2.3 2.8-4.8 4.2-7.5 4.2s-5.2-1.4-7.5-4.2Z"></path><circle cx="12" cy="12" r="2.3"></circle><line x1="5.5" y1="5.5" x2="18.5" y2="18.5"></line>'}
                 </svg>
               </button>
               <button class="prompt-card-action delete" ${tooltipAttrs(i18n.t('btn_delete'))} data-id="${prompt.id}">
@@ -2321,8 +2321,8 @@ container.querySelectorAll('.prompt-card-action.delete').forEach(btn => {
                   <button class="prompt-card-action hide ${prompt.hidden ? 'active' : ''}" ${tooltipAttrs(prompt.hidden ? i18n.t('btn_restore') : i18n.t('btn_hide'))} data-id="${prompt.id}">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       ${prompt.hidden
-                        ? '<path d="M3 12C5.5 8.7 8.4 7 12 7c3.6 0 6.5 1.7 9 5-2.5 3.3-5.4 5-9 5s-6.5-1.7-9-5Z"></path><circle cx="12" cy="12" r="2.2"></circle>'
-                        : '<path d="M3 12C5.5 8.7 8.4 7 12 7c3.6 0 6.5 1.7 9 5-2.5 3.3-5.4 5-9 5s-6.5-1.7-9-5Z"></path><circle cx="12" cy="12" r="2.2"></circle><line x1="5" y1="5" x2="19" y2="19"></line>'}
+                        ? '<path d="M4.5 12C6.8 9.2 9.3 7.8 12 7.8c2.7 0 5.2 1.4 7.5 4.2-2.3 2.8-4.8 4.2-7.5 4.2s-5.2-1.4-7.5-4.2Z"></path><circle cx="12" cy="12" r="2.3"></circle>'
+                        : '<path d="M4.5 12C6.8 9.2 9.3 7.8 12 7.8c2.7 0 5.2 1.4 7.5 4.2-2.3 2.8-4.8 4.2-7.5 4.2s-5.2-1.4-7.5-4.2Z"></path><circle cx="12" cy="12" r="2.3"></circle><line x1="5.5" y1="5.5" x2="18.5" y2="18.5"></line>'}
                     </svg>
                   </button>
                   <button class="prompt-card-action delete" ${tooltipAttrs(i18n.t('btn_delete'))} data-id="${prompt.id}">
