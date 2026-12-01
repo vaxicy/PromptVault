@@ -334,7 +334,7 @@ body {
 .tab-header-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 /* Buttons */
@@ -1521,27 +1521,52 @@ body {
 
 /* Batch Actions Bar */
 /* "Hidden" chip in the prompts toolbar */
-.hidden-chip {
+/* Sits next to the sort dropdown, so it borrows its metrics: same 30px
+   height, same 11px label, no frame until you hover it. */
+.tab-header-left .hidden-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
   position: relative;
+  transition: var(--transition);
+}
+
+.tab-header-left .hidden-chip:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.tab-header-left .hidden-chip.active {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
 }
 
 
-.hidden-chip #hidden-count:not(:empty) {
-  /* plain muted text: a filled dot next to the light icons looked like a
-     second accent competing with the primary + button */
+.tab-header-left .hidden-chip #hidden-count:not(:empty) {
   min-width: 8px;
   height: auto;
   padding: 0;
   background: none;
-  color: var(--text-secondary);
+  color: inherit;
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
   text-align: center;
+}
+
+.tab-header-left .hidden-chip svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .hidden-chip.active {
@@ -1549,9 +1574,10 @@ body {
   color: var(--accent-color, #111);
 }
 
-.hidden-chip:disabled {
+.tab-header-left .hidden-chip:disabled {
   opacity: .45;
   cursor: default;
+  background: transparent;
 }
 
 .prompt-card-action.hide.active {
@@ -2022,17 +2048,10 @@ select.pv-select-native {
 
 /* Tab header button overrides - compact & aligned */
 .tab-header-right .secondary-btn.compact {
-  /* square hit area: the hover box then matches the icon footprint exactly,
-     instead of being wider on one side and making the gaps look uneven */
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
+  padding: 5px 8px;
   font-size: 12px;
   font-weight: 400;
+  height: 30px;
   background: transparent;
   color: var(--text-secondary);
   border-color: transparent;
@@ -2040,7 +2059,7 @@ select.pv-select-native {
 
 .tab-header-right .secondary-btn.compact:hover {
   background: var(--bg-hover);
-  border-color: transparent;
+  border-color: var(--border-color);
   color: var(--text-primary);
 }
 
