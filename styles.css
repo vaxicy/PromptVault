@@ -331,24 +331,10 @@ body {
   gap: 8px;
 }
 
-/* Every button in the prompts toolbar shares one 32x30 box, so the gaps
-   between the visible boxes are identical */
-.tab-header-right .secondary-btn.compact,
-.tab-header-right .hidden-chip,
-.tab-header-right .icon-btn-primary {
-  width: 32px;
-  height: 30px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
 .tab-header-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* Buttons */
@@ -1538,21 +1524,19 @@ body {
 .hidden-chip {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 3px;
+  gap: 4px;
   position: relative;
 }
 
 .hidden-chip #hidden-count:not(:empty) {
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: 7px;
-  background: var(--accent-primary);
-  color: var(--accent-contrast);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent-color, #111);
+  color: #fff;
   font-size: 10px;
-  font-weight: 600;
-  line-height: 14px;
+  line-height: 16px;
   text-align: center;
 }
 
