@@ -233,6 +233,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       paused: false,
       lastRunEventAt: 0,   // watchdog heartbeat
       stuck: false,
+      waiting: false,     // only the reply-wait phase gets animated dots
       busyInTab: '',       // another tab is running this list
       runMonitor: null,     // watchdog interval
       runLockListId: '',    // list claimed for the running list
@@ -999,10 +1000,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
 
       const minutes = Math.max(1, state.automation.stepTimeoutMin || 3);
-      const phase = runner && runner.isRunning() && typeof runner.phase === 'function'
-        ? (runner.phase() || {}).phase
-        : '';
-      const waiting = phase === 'wait';
+      const waiting = Boolean(state.waiting && runner && runner.isRunning());
 
       body.innerHTML = `<div class="pv-status${waiting ? ' is-waiting' : ''}"
           data-tip="${escapeHtml(T('waitTimeoutHint', minutes))}">${escapeHtml(state.status)}</div>
@@ -1275,10 +1273,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
             pause: T('phasePause'),
           }[event.phase] || '';
           state.canSkip = event.phase === 'wait';
+          state.waiting = event.phase === 'wait';
           setRunStatus(phase, progress);
           break;
         }
         case 'step-done': {
+          state.waiting = false;
           state.canSkip = false;
           // Only consume the finished line when auto-clearing is on. With it
           // off the list must survive the run, otherwise unchecking the setting
@@ -1295,6 +1295,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           break;
         }
         case 'done':
+          state.waiting = false;
           Storage.releaseScratchRun(state.runLockListId || state.activeListId);
           state.canSkip = false;
           state.canPause = false;
@@ -1313,12 +1314,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           }
           break;
         case 'stopped':
+          state.waiting = false;
           Storage.releaseScratchRun(state.runLockListId || state.activeListId);
           state.canSkip = false;
           state.canPause = false;
           setRunStatus(T('stopped'), '');
           break;
         case 'error': {
+          state.waiting = false;
           Storage.releaseScratchRun(state.runLockListId || state.activeListId);
           state.canSkip = false;
           state.canPause = false;
