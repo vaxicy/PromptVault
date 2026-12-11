@@ -55,7 +55,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         phaseInsert: '插入中…',
         phaseSend: '发送中…',
         phaseManual: '已插入，请点发送',
-        phaseWait: '等待回复完成…',
+        phaseWait: '等待回复完成中',
         phasePause: '准备下一步…',
         startRun: '准备中…',
         stepDone: '这一步完成',
@@ -102,7 +102,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         runnerMissing: '执行脚本未加载，请刷新页面',
         stuckHint: '看起来卡住了，可强制结束并重置',
         forceStop: '强制结束',
-        timeLeft: '剩余 {0} 秒',
+        waitTimeoutHint: '最长等待 {0} 分钟，超时会提示',
         busyOtherTab: '另一个标签页正在执行',
       },
       en: {
@@ -119,7 +119,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         phaseInsert: 'Inserting…',
         phaseSend: 'Sending…',
         phaseManual: 'Inserted — press send',
-        phaseWait: 'Waiting for the reply…',
+        phaseWait: 'Waiting for the reply',
         phasePause: 'Preparing next step…',
         startRun: 'Starting…',
         stepDone: 'Step done',
@@ -166,7 +166,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         runnerMissing: 'The runner script is missing — reload the page',
         stuckHint: 'This run looks stuck. Force stop to reset it.',
         forceStop: 'Force stop',
-        timeLeft: '{0}s left',
+        waitTimeoutHint: 'Waits up to {0} minutes, then reports a timeout',
         busyOtherTab: 'Running in another tab',
       },
     };
@@ -426,7 +426,16 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-add-line:hover { color: #111; border-color: #111; }
       .pv-foot { border-top: 1px solid #eee; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
       .pv-note { font-size: 11px; color: #a26a00; line-height: 1.4; }
-      .pv-countdown { font-size: 10px; color: #888; margin-top: 4px; text-align: center; }
+      .pv-status.is-waiting::after {
+        content: ' ···';
+        color: #aaa;
+        letter-spacing: 2px;
+        animation: pv-breathe 1.8s ease-in-out infinite;
+      }
+      @keyframes pv-breathe {
+        0%, 100% { opacity: .25; }
+        50% { opacity: .9; }
+      }
       .pv-btn.danger { color: #c0392b; border-color: #e4b6b0; }
       .pv-warn { font-size: 11px; color: #a26a00; line-height: 1.4; }
       .pv-actions { display: flex; gap: 8px; }
@@ -989,17 +998,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         state.paused = Boolean(runner.isPaused());
       }
 
-      let countdown = '';
-      if (runner && runner.isRunning() && typeof runner.phase === 'function') {
-        const info = runner.phase() || {};
-        if (info.timeoutMs && info.elapsedMs) {
-          const leftSec = Math.max(0, Math.ceil((info.timeoutMs - info.elapsedMs) / 1000));
-          countdown = T('timeLeft', leftSec);
-        }
-      }
+      const minutes = Math.max(1, state.automation.stepTimeoutMin || 3);
+      const phase = runner && runner.isRunning() && typeof runner.phase === 'function'
+        ? (runner.phase() || {}).phase
+        : '';
+      const waiting = phase === 'wait';
 
-      body.innerHTML = `<div class="pv-status">${escapeHtml(state.status)}</div>
-        ${countdown ? `<div class="pv-countdown">${escapeHtml(countdown)}</div>` : ''}
+      body.innerHTML = `<div class="pv-status${waiting ? ' is-waiting' : ''}"
+          data-tip="${escapeHtml(T('waitTimeoutHint', minutes))}">${escapeHtml(state.status)}</div>
         ${state.stuck ? `<div class="pv-warn">${escapeHtml(T('stuckHint'))}</div>` : ''}`;
 
       const pauseLabel = state.paused ? T('resume') : T('pause');
