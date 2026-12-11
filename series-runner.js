@@ -116,6 +116,9 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
       stepIndex: 0,
       stepTotal: 0,
       adapterId: 'generic',
+      phase: '',
+      phaseStartedAt: 0,
+      timeoutMs: 0,
     };
 
     function isEditableEmpty(el) {
@@ -437,6 +440,10 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
 
       const adapter = pickAdapter();
       const emit = (payload) => {
+        // Every emitted phase is a sign of life; the panel uses this timestamp
+        // for its stuck-run watchdog and its countdown.
+        state.phaseStartedAt = Date.now();
+        state.phase = payload.phase || (payload.type === 'step' ? state.phase : state.phase);
         try { onEvent && onEvent(payload); } catch (e) { /* never break the run */ }
       };
       const opts = {
@@ -452,6 +459,8 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
       state.paused = false;
       state.adapterId = adapter.id;
       state.stepTotal = steps.length;
+      state.phaseStartedAt = Date.now();
+      state.timeoutMs = opts.stepTimeoutMs;
 
       emit({ type: 'start', total: steps.length, adapter: adapter.id });
       let failed = false;
@@ -554,6 +563,24 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
       isPaused: () => state.paused,
       current: () => ({ index: state.stepIndex, total: state.stepTotal }),
       adapterId: () => state.adapterId,
+      // Escape hatch for a run that is wedged in a wait/pause with no live
+      // event. Clearing the flags lets the panel continue without a reload.
+      reset: () => {
+        state.running = false;
+        state.paused = false;
+        state.aborted = true;
+        state.skipWait = false;
+        state.stepIndex = 0;
+        state.stepTotal = 0;
+        state.phase = '';
+        state.phaseStartedAt = 0;
+        state.timeoutMs = 0;
+      },
+      phase: () => ({
+        phase: state.phase || '',
+        elapsedMs: state.phaseStartedAt ? Date.now() - state.phaseStartedAt : 0,
+        timeoutMs: state.timeoutMs || 0,
+      }),
     };
   })();
 }

@@ -837,18 +837,20 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     }
     let activeId = raw && typeof raw.activeId === 'string' ? raw.activeId : '';
     if (!lists.some(l => l.id === activeId)) activeId = lists[0] ? lists[0].id : '';
-    return { version: SCRATCH_VERSION, lists, activeId };
+    const runLock = raw && raw.runLock && typeof raw.runLock === 'object' ? raw.runLock : null;
+    return { version: SCRATCH_VERSION, lists, activeId, runLock };
   }
 
   /** Write and read back: another tab may have written in between. */
   async function writeScratchState(next) {
-    const payload = { version: SCRATCH_VERSION, lists: next.lists, activeId: next.activeId };
+    const payload = { version: SCRATCH_VERSION, lists: next.lists, activeId: next.activeId, runLock: next.runLock || null };
     for (let attempt = 0; attempt < 2; attempt += 1) {
       await storageSet({ [SCRATCH_KEY]: payload });
       const check = await storageGet(SCRATCH_KEY);
       const got = check[SCRATCH_KEY];
       if (got && JSON.stringify(got.lists) === JSON.stringify(payload.lists)
-        && (got.activeId || '') === (payload.activeId || '')) {
+        && (got.activeId || '') === (payload.activeId || '')
+        && JSON.stringify(got.runLock || null) === JSON.stringify(payload.runLock || null)) {
         return payload;
       }
     }
@@ -861,7 +863,7 @@ if (typeof window.PromptVaultStorage === 'undefined') {
   function mutateScratch(mutator) {
     const task = scratchChain.then(async () => {
       const current = await readScratchState();
-      const draft = { lists: current.lists.map(l => ({ ...l })), activeId: current.activeId };
+      const draft = { lists: current.lists.map(l => ({ ...l })), activeId: current.activeId, runLock: current.runLock || null };
       mutator(draft);
       const saved = await writeScratchState(draft);
       return saved;
@@ -950,6 +952,62 @@ if (typeof window.PromptVaultStorage === 'undefined') {
       if (draft.activeId === id) draft.activeId = draft.lists[0] ? draft.lists[0].id : '';
       if (!draft.lists.length) delete draft.backup;   // deliberate wipe: no net
     });
+  }
+
+  /** Per-tab identity for the cross-tab run lock. */
+  function scratchTabId() {
+    try {
+      let id = sessionStorage.getItem('promptvault-tab-id');
+      if (!id) {
+        id = generateId();
+        sessionStorage.setItem('promptvault-tab-id', id);
+      }
+      return id;
+    } catch (e) {
+      return 'tab-' + Math.random().toString(36).slice(2);
+    }
+  }
+
+  /** Claim a list for this tab. Other tabs will refuse to start it. */
+  async function claimScratchRun(listId) {
+    if (!listId) return false;
+    const tabId = scratchTabId();
+    let claimed = false;
+    await mutateScratch(draft => {
+      const lock = draft.runLock;
+      const fresh = lock && Number(lock.at) > Date.now() - 60000;
+      if (fresh && lock.tabId !== tabId && lock.listId === listId) return;
+      draft.runLock = { listId, tabId, at: Date.now() };
+      claimed = true;
+    });
+    return claimed;
+  }
+
+  async function heartbeatScratchRun(listId) {
+    if (!listId) return;
+    const tabId = scratchTabId();
+    await mutateScratch(draft => {
+      if (!draft.runLock || draft.runLock.listId !== listId || draft.runLock.tabId !== tabId) return;
+      draft.runLock.at = Date.now();
+    });
+  }
+
+  async function releaseScratchRun(listId) {
+    if (!listId) return;
+    const tabId = scratchTabId();
+    await mutateScratch(draft => {
+      if (draft.runLock && draft.runLock.listId === listId && draft.runLock.tabId === tabId) {
+        draft.runLock = null;
+      }
+    });
+  }
+
+  async function getScratchRunLock(listId) {
+    const state = await readScratchState();
+    const lock = state.runLock;
+    if (!lock || !Number(lock.at) || Number(lock.at) < Date.now() - 60000) return null;
+    if (listId && lock.listId !== listId) return null;
+    return lock;
   }
 
   async function saveScratchItems(listId, items) {
@@ -1730,6 +1788,10 @@ if (typeof window.PromptVaultStorage === 'undefined') {
     deleteScratchList,
     saveScratchItems,
     saveScratchListName,
+    claimScratchRun,
+    heartbeatScratchRun,
+    releaseScratchRun,
+    getScratchRunLock,
     getScratchRun,
     saveScratchRun,
     clearScratchRun,

@@ -100,6 +100,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         reloadPage: '刷新页面',
         errRunStart: '执行没能启动，请刷新页面后重试',
         runnerMissing: '执行脚本未加载，请刷新页面',
+        stuckHint: '看起来卡住了，可强制结束并重置',
+        forceStop: '强制结束',
+        timeLeft: '剩余 {0} 秒',
+        busyOtherTab: '另一个标签页正在执行',
       },
       en: {
         title: 'Series',
@@ -160,6 +164,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         reloadPage: 'Reload page',
         errRunStart: 'The run could not start — reload the page and try again',
         runnerMissing: 'The runner script is missing — reload the page',
+        stuckHint: 'This run looks stuck. Force stop to reset it.',
+        forceStop: 'Force stop',
+        timeLeft: '{0}s left',
+        busyOtherTab: 'Running in another tab',
       },
     };
 
@@ -223,6 +231,11 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       progress: '',
       canPause: false,
       paused: false,
+      lastRunEventAt: 0,   // watchdog heartbeat
+      stuck: false,
+      busyInTab: '',       // another tab is running this list
+      runMonitor: null,     // watchdog interval
+      runLockListId: '',    // list claimed for the running list
     };
 
     let host = null;
@@ -413,6 +426,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       .pv-add-line:hover { color: #111; border-color: #111; }
       .pv-foot { border-top: 1px solid #eee; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
       .pv-note { font-size: 11px; color: #a26a00; line-height: 1.4; }
+      .pv-countdown { font-size: 10px; color: #888; margin-top: 4px; text-align: center; }
+      .pv-btn.danger { color: #c0392b; border-color: #e4b6b0; }
       .pv-warn { font-size: 11px; color: #a26a00; line-height: 1.4; }
       .pv-actions { display: flex; gap: 8px; }
       .pv-btn {
@@ -587,8 +602,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       const scratchRows = lists.map(list => {
         const confirming = state.scratchConfirmId === list.id;
         const renaming = state.renamingScratch && state.activeListId === list.id;
+        const busy = state.busyInTab === list.id;
         const label = (list.name || T('scratch')) +
-          (showCount ? ` · ${list.items.length}` : '');
+          (showCount ? ` · ${list.items.length}` : '') +
+          (busy ? ` · ${T('busyOtherTab')}` : '');
         return `<div class="pv-row pv-scratch-row">
              ${renaming
                ? `<input class="pv-name-input" data-role="scratch-name" data-list="${escapeHtml(list.id)}"
@@ -598,7 +615,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
                      data-tip="${escapeHtml(T('scratchRowHint'))}">${escapeHtml(label)}</b>`}
              <span class="pv-row-tools">
                <button class="pv-row-btn" data-action="scratch-run-saved" data-list="${escapeHtml(list.id)}"
-                       data-tip="${escapeHtml(T('scratchRunHint'))}">${escapeHtml(T('start'))}</button>
+                       data-tip="${escapeHtml(busy ? T('busyOtherTab') : T('scratchRunHint'))}" ${busy ? 'disabled' : ''}>${escapeHtml(T('start'))}</button>
                <button class="pv-mini" data-action="scratch-rename" data-list="${escapeHtml(list.id)}"
                        data-tip="${escapeHtml(T('scratchRename'))}">${ICONS.edit}</button>
                <button class="pv-mini pv-row-del${confirming ? ' is-confirming' : ''}"
@@ -965,7 +982,25 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     function renderRun() {
       state.view = 'run';
       syncHeader(state.runTitle || T('title'), false);
-      body.innerHTML = `<div class="pv-status">${escapeHtml(state.status)}</div>`;
+      const runner = window.PromptVaultSeriesRunner;
+      // The runner is the source of truth for pause; the local copy can go
+      // stale if a tab was backgrounded or the panel re-mounted mid-run.
+      if (runner && runner.isRunning()) {
+        state.paused = Boolean(runner.isPaused());
+      }
+
+      let countdown = '';
+      if (runner && runner.isRunning() && typeof runner.phase === 'function') {
+        const info = runner.phase() || {};
+        if (info.timeoutMs && info.elapsedMs) {
+          const leftSec = Math.max(0, Math.ceil((info.timeoutMs - info.elapsedMs) / 1000));
+          countdown = T('timeLeft', leftSec);
+        }
+      }
+
+      body.innerHTML = `<div class="pv-status">${escapeHtml(state.status)}</div>
+        ${countdown ? `<div class="pv-countdown">${escapeHtml(countdown)}</div>` : ''}
+        ${state.stuck ? `<div class="pv-warn">${escapeHtml(T('stuckHint'))}</div>` : ''}`;
 
       const pauseLabel = state.paused ? T('resume') : T('pause');
       foot.innerHTML = `
@@ -980,6 +1015,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           ${state.canPause
             ? `<button class="pv-btn" data-action="stop">${escapeHtml(T('stop'))}</button>`
             : ''}
+          ${state.stuck ? `<button class="pv-btn danger" data-action="force-stop">${escapeHtml(T('forceStop'))}</button>` : ''}
         </div>`;
     }
 
@@ -1098,9 +1134,22 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     /** Run the temporary list (prompts + raw text, no variables in raw text). */
     async function runScratchItems(items) {
       if (!Storage.isContextAlive()) { showContextBanner(); return; }
+      if (state.busyInTab === state.activeListId) {
+        UniversalInsert.showToast(T('busyOtherTab'), 'error');
+        return;
+      }
       try {
+        const claimed = await Storage.claimScratchRun(state.activeListId);
+        state.runLockListId = claimed ? state.activeListId : '';
+        if (!claimed) {
+          state.busyInTab = state.activeListId;
+          UniversalInsert.showToast(T('busyOtherTab'), 'error');
+          render();
+          return;
+        }
         await runScratchItemsInner(items);
       } catch (err) {
+        Storage.releaseScratchRun(state.runLockListId || state.activeListId);
         console.error('[PromptVault] run failed to start:', err);
         UniversalInsert.showToast(T('errRunStart'), 'error');
         showContextBanner();
@@ -1201,6 +1250,8 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     }
 
     function onRunEvent(event) {
+      state.lastRunEventAt = Date.now();
+      state.stuck = false;
       const index = typeof event.index === 'number' ? event.index : 0;
       const total = event.total || 0;
       const progress = total ? T('progress', Math.min(index + 1, total), total) : '';
@@ -1238,6 +1289,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           break;
         }
         case 'done':
+          Storage.releaseScratchRun(state.runLockListId || state.activeListId);
           state.canSkip = false;
           state.canPause = false;
           // Auto-clear on: leftovers (skipped lines) go too. Off: keep them all.
@@ -1255,11 +1307,13 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           }
           break;
         case 'stopped':
+          Storage.releaseScratchRun(state.runLockListId || state.activeListId);
           state.canSkip = false;
           state.canPause = false;
           setRunStatus(T('stopped'), '');
           break;
         case 'error': {
+          Storage.releaseScratchRun(state.runLockListId || state.activeListId);
           state.canSkip = false;
           state.canPause = false;
           const message = {
@@ -1485,6 +1539,10 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         if (runner) runner.stop();
         return;
       }
+      if (action === 'force-stop') {
+        forceStopRun('stuckStopped');
+        return;
+      }
       if (action === 'toggle-lang') {
         const next = lang === 'zh' ? 'en' : 'zh';
         setLang(next);
@@ -1672,6 +1730,73 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
     }
 
+    /** Recover a run whose events stopped arriving (e.g. paused out of sync). */
+    function forceStopRun(reason) {
+      const runner = window.PromptVaultSeriesRunner;
+      if (!runner) return;
+      runner.stop();
+      // `stop()` only asks the loop to end; if it is parked in a wait with no
+      // live event, `reset()` clears the flags so a reload is not required.
+      setTimeout(() => {
+        if (runner.isRunning() && typeof runner.reset === 'function') runner.reset();
+        Storage.releaseScratchRun(state.runLockListId || state.activeListId);
+        state.runLockListId = '';
+        state.canPause = false;
+        state.canSkip = false;
+        state.stuck = false;
+        state.paused = false;
+        setRunStatus(T(reason || 'stopped'), '');
+      }, 800);
+    }
+
+    /** Single timer for the watchdog, pause resync and the countdown. */
+    function startRunMonitor() {
+      if (state.runMonitor) return;
+      state.runMonitor = setInterval(() => {
+        const runner = window.PromptVaultSeriesRunner;
+        if (!panel || !runner || !runner.isRunning()) return;
+        if (!state.lastRunEventAt) {
+          state.lastRunEventAt = Date.now();
+          state.runKind = state.runKind || 'series';
+          state.runTitle = state.runTitle || T('title');
+        }
+
+        // If the runner thinks it is paused but the UI does not, the internal
+        // `waitWhilePaused()` loop would wait forever.
+        if (runner.isPaused() && !state.paused && state.view === 'run') {
+          renderRun();
+        }
+
+        if (state.view !== 'run') {
+          state.runKind = state.runKind || 'series';
+          state.runTitle = state.runTitle || T('title');
+          state.canPause = true;
+          state.status = T('startRun');
+          state.progress = T('progress', 1, Math.max(1, (runner.current() || {}).total || 1));
+          state.view = 'run';
+          panel.classList.remove('hidden');
+          render();
+        }
+
+        if (state.runKind === 'scratch' && state.activeListId) {
+          Storage.heartbeatScratchRun(state.activeListId);
+        }
+        const minutes = Math.max(1, state.automation.stepTimeoutMin || 3);
+        const since = state.lastRunEventAt || Date.now();
+        if (runner.isPaused()) {
+          state.lastRunEventAt = Date.now();   // a deliberate pause is not a hang
+        } else if (Date.now() - since > minutes * 60000 + 30000) {
+          if (!state.stuck) {
+            state.stuck = true;
+            console.warn('[PromptVault] no run event for a while — offering a reset');
+            render();
+          }
+        } else if (state.status) {
+          renderRun();   // refresh the countdown without a full re-render
+        }
+      }, 5000);
+    }
+
     async function mount() {
       if (host) return;
       await loadAutomation();
@@ -1771,7 +1896,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       // Pending edits (350ms debounce) used to be lost when the tab closed.
       // Flush on the way out — pagehide fires for close/reload/back.
-      window.addEventListener('pagehide', () => flushScratch());
+      window.addEventListener('pagehide', () => {
+        flushScratch();
+        const activeRunner = window.PromptVaultSeriesRunner;
+        if (activeRunner && activeRunner.isRunning()) Storage.releaseScratchRun(state.runLockListId || state.activeListId);
+        state.runLockListId = '';
+      });
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) flushScratch();
       });
@@ -1867,6 +1997,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
       await loadData();
       render();
+      startRunMonitor();
     }
 
     // The popup's "Run on page" button asks us to start the scratch list
@@ -1905,6 +2036,11 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         if (area !== 'local' || !changes.promptvault_data) return;
 
         const beforeLang = lang;
+        Storage.getScratchRunLock(state.activeListId).then(lock => {
+          let ownId = '';
+          try { ownId = sessionStorage.getItem('promptvault-tab-id') || ''; } catch (e) { /* ignore */ }
+          state.busyInTab = lock && lock.tabId !== ownId ? lock.listId : '';
+        }).catch(() => {});
         loadAutomation().then(automation => {
           if (lang !== beforeLang && panel && !panel.classList.contains('hidden')) {
             render();
