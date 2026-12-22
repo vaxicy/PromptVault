@@ -419,10 +419,20 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
    * button. Disabled by default; enabled via settings.autoSendAfterInsert.
    */
   const CHATGPT_HOSTS = ['chatgpt.com', 'chat.openai.com'];
+  const GEMINI_HOSTS = ['gemini.google.com'];
+
+  function matchesHost(host, hosts) {
+    return hosts.some((h) => host === h || host.endsWith('.' + h));
+  }
 
   function isChatGPTPage() {
+    return matchesHost(location.hostname, CHATGPT_HOSTS);
+  }
+
+  /** Sites where "insert then auto-send" is supported. */
+  function isAutoSendPage() {
     const host = location.hostname;
-    return CHATGPT_HOSTS.some((h) => host === h || host.endsWith('.' + h));
+    return matchesHost(host, CHATGPT_HOSTS) || matchesHost(host, GEMINI_HOSTS);
   }
 
   // Ordered from most to least specific; the last one covers the current
@@ -433,6 +443,7 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
     'button[aria-label="Send message"]',
     'button[aria-label="发送消息"]',
     'button[aria-label*="Send"]',
+    'button[aria-label="发送"]',
     'button[aria-label*="发送"]',
     'button[mattooltip*="Send"]',
     'button[mattooltip*="发送"]',
@@ -572,7 +583,7 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
    * auto-send must not break the insert that already succeeded.
    */
   function maybeAutoSend() {
-    if (!isChatGPTPage()) return;
+    if (!isAutoSendPage()) return;
 
     let hasAccess = false;
     try {
@@ -588,7 +599,13 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
       chrome.storage.local.get('promptvault_data', (data) => {
         if (chrome.runtime.lastError) return;
         const settings = data && data.promptvault_data && data.promptvault_data.settings;
-        if (!settings || settings.autoSendAfterInsert !== true) return;
+        if (!settings) return;
+        // The old "insert then send" checkbox and the panel's "auto send" switch
+        // now both enable this behaviour. The screenshot case had only the
+        // panel switch on, so popup insertions looked like they ignored it.
+        const automation = settings.automation || {};
+        const enabled = settings.autoSendAfterInsert === true || automation.autoSend === true;
+        if (!enabled) return;
         clickSendButtonWhenReady();
       });
     } catch (e) {

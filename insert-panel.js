@@ -537,14 +537,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         waitForReply: a.waitForReply !== false,
         clearScratchAfterRun: a.clearScratchAfterRun !== false,
         stepTimeoutMin: Number(a.stepTimeoutMin) || 3,
-        injectMode: (a.injectMode === 'chatgpt' || a.injectMode === 'supported') ? 'supported' : 'all',
+        injectMode: (a.injectMode === 'chatgpt' || a.injectMode === 'supported') ? 'chatgpt' : 'all',
         autoIncrementCopy: a.autoIncrementCopy !== false,
         showScratchCount: a.showScratchCount !== false,
         scratchAutoSave: a.scratchAutoSave !== false,
         removeAfterInsert: a.removeAfterInsert !== false,
       };
-      isChatGptHost = isSupportedPage();
-      canAutoSend = isChatGptHost;
+      isChatGptHost = isChatGptPage();
+      canAutoSend = isSupportedPage();
       state.autoSend = state.automation.autoSend;
       state.waitReply = state.automation.waitForReply;
       console.info('[PromptVault] panel build', PANEL_BUILD, '| auto-send:', state.automation.autoSend, '| host:', location.hostname);
@@ -1828,14 +1828,14 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       if (host) return;
       await loadAutomation();
       if (!state.automation.panel) return;   // disabled in Settings
-      if (state.automation.injectMode === 'supported' && !isChatGptHost) return;
+      if (state.automation.injectMode === 'chatgpt' && !isChatGptHost) return;
 
       // The composer may render a moment after the extension boots: re-check
       // once so auto-send is not permanently disabled on a slow page.
       setTimeout(() => {
-        if (canAutoSend || !isSupportedPage()) return;
-        canAutoSend = true;
+        if (isChatGptHost || !isChatGptPage()) return;
         isChatGptHost = true;
+        canAutoSend = true;
         state.autoSend = state.automation.autoSend;
         if (panel && !panel.classList.contains('hidden') && state.view === 'list') renderList();
       }, 1500);
@@ -2076,7 +2076,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
           // Master switch off, or narrowed to one site: drop the panel here
           const shouldHide = !automation.panel
-            || (automation.injectMode === 'supported' && !isChatGptHost);
+            || (automation.injectMode === 'chatgpt' && !isChatGptHost);
           if (shouldHide) {
             if (runner && runner.isRunning()) runner.stop();
             if (host) {
@@ -2104,7 +2104,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       if (e.code !== 'KeyS' && String(e.key).toLowerCase() !== 's') return;
       e.preventDefault();
       if (state.automation && (state.automation.panel === false
-          || (state.automation.injectMode === 'supported' && !isChatGptHost))) return;
+          || (state.automation.injectMode === 'chatgpt' && !isChatGptHost))) return;
       if (!host) mount();
       else onAction('open');
     });
