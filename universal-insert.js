@@ -432,10 +432,17 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
     'button[data-testid="send-button"]',
     'button[aria-label="Send message"]',
     'button[aria-label="发送消息"]',
+    'button[aria-label*="Send"]',
+    'button[aria-label*="发送"]',
+    'button[mattooltip*="Send"]',
+    'button[mattooltip*="发送"]',
     'form button[type="submit"]',
     // Current ChatGPT composer markup uses this utility class on the button.
     // Keep the `button` prefix so a wrapping div cannot be matched by accident.
     'button[class*="size-token-button-composer"]',
+    // Gemini's Angular Material button contains this touch target; the class
+    // alone is not enough, but the semantic fallback below verifies the label.
+    'button:has(.mat-mdc-button-touch-target)',
   ];
 
   function isButtonUsable(el) {
@@ -448,11 +455,45 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
   // The composer's send button and its voice/mic button share the same utility
   // class, so the class-based selector must never be trusted on its own —
   // otherwise "send" clicks the microphone and opens voice input.
-  const VOICE_LABEL_RE = /(voice|audio|mic\b|speak|dictat|语音|麦克风|听写|朗读)/i;
-  const SEND_LABEL_RE = /(send|发送)/i;
+  const VOICE_LABEL_RE = /(voice|audio|mic\b|speak|dictat|语音|麦克风|听写|朗读|use microphone|语音输入)/i;
+  const SEND_LABEL_RE = /(send|发送|submit|提交)/i;
 
   function buttonLabel(el) {
-    return `${el.getAttribute('aria-label') || ''} ${el.title || ''} ${el.getAttribute('data-testid') || ''}`;
+    const parts = [
+      el.getAttribute('aria-label') || '',
+      el.title || '',
+      el.getAttribute('data-testid') || '',
+      el.getAttribute('mattooltip') || '',
+    ];
+    // Gemini keeps the useful name on an inner icon/touch element.
+    el.querySelectorAll('[aria-label],[title],[data-testid],[mattooltip],[ng-reflect-icon],[data-mat-icon-name],[icon]')
+      .forEach(child => {
+        parts.push(child.getAttribute('aria-label') || '');
+        parts.push(child.title || '');
+        parts.push(child.getAttribute('data-testid') || '');
+        parts.push(child.getAttribute('mattooltip') || '');
+        parts.push(child.getAttribute('ng-reflect-icon') || '');
+        parts.push(child.getAttribute('data-mat-icon-name') || '');
+        parts.push(child.getAttribute('icon') || '');
+      });
+    return parts.join(' ');
+  }
+
+  /** Semantic fallback for composers whose send button has no stable id. */
+  function findSemanticComposerButton() {
+    const buttons = document.querySelectorAll('button');
+    for (const el of buttons) {
+      if (!isButtonUsable(el)) continue;
+      const label = buttonLabel(el);
+      if (VOICE_LABEL_RE.test(label)) continue;
+      if (!SEND_LABEL_RE.test(label)) continue;
+      const inComposer = el.closest(
+        'form, [class*="composer"], [class*="prompt"], [class*="input-area"], [class*="chat-panel"]'
+      );
+      if (!inComposer && !el.querySelector('.mat-mdc-button-touch-target')) continue;
+      return el;
+    }
+    return null;
   }
 
   function findSendButton() {
@@ -472,7 +513,7 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
         return el;
       }
     }
-    return null;
+    return findSemanticComposerButton();
   }
 
   /**
@@ -629,6 +670,7 @@ if (typeof window.PromptVaultUniversalInsert === 'undefined') {
     insertText,
     insertTextInto,
     resolveEditor,
+    findSendButton,
     sendWhenReady,
     findSendButton,
     getActiveElement,

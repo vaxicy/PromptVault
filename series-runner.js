@@ -30,7 +30,46 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
 
     // Site adapters. Each returns the *current* element (they are re-queryable,
     // because the composer is often re-rendered).
-    const ADAPTERS = [
+      function geminiButton(re) {
+    const voice = /(voice|audio|mic\b|speak|dictat|语音|麦克风|听写|朗读|use microphone|语音输入)/i;
+    for (const el of document.querySelectorAll('button')) {
+      if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+      const parts = [
+        el.getAttribute('aria-label') || '',
+        el.title || '',
+        el.getAttribute('data-testid') || '',
+        el.getAttribute('mattooltip') || '',
+      ];
+      el.querySelectorAll('[aria-label],[title],[data-testid],[mattooltip],[ng-reflect-icon],[data-mat-icon-name],[icon]')
+        .forEach(child => {
+          parts.push(child.getAttribute('aria-label') || '');
+          parts.push(child.title || '');
+          parts.push(child.getAttribute('data-testid') || '');
+          parts.push(child.getAttribute('mattooltip') || '');
+          parts.push(child.getAttribute('ng-reflect-icon') || '');
+          parts.push(child.getAttribute('data-mat-icon-name') || '');
+          parts.push(child.getAttribute('icon') || '');
+        });
+      const label = parts.join(' ');
+      if (voice.test(label)) continue;
+      if (re.test(label)) return el;
+    }
+    return null;
+  }
+
+  function geminiSendButton() {
+    if (window.UniversalInsert && typeof window.UniversalInsert.findSendButton === 'function') {
+      const found = window.UniversalInsert.findSendButton();
+      if (found) return found;
+    }
+    return geminiButton(/(send|发送|submit|提交)/i);
+  }
+
+  function geminiStopButton() {
+    return geminiButton(/(stop|停止|中止|终止)/i);
+  }
+
+const ADAPTERS = [
       {
         id: 'chatgpt',
         test: (host) => hostMatches(/(^|\.)chatgpt\.com$|(^|\.)chat\.openai\.com$/, host),
@@ -87,11 +126,18 @@ if (typeof window.PromptVaultSeriesRunner === 'undefined') {
       {
         id: 'gemini',
         test: (host) => hostMatches(/(^|\.)gemini\.google\.com$/, host),
-        input: () => document.querySelector('div.ql-editor[contenteditable="true"]'),
-        send: () => document.querySelector('button.send-button') ||
-          document.querySelector('button[aria-label*="Send"]'),
-        stop: () => document.querySelector('button[aria-label*="Stop"]'),
-        lastMessage: () => lastOf(document.querySelectorAll('model-response, message-content')),
+        input: () => (window.UniversalInsert && UniversalInsert.resolveEditor
+            ? UniversalInsert.resolveEditor(document.getElementById('promptvault-panel-host'))
+            : null) ||
+          document.querySelector('div[contenteditable="true"][role="textbox"]') ||
+          document.querySelector('textarea[aria-label*="prompt" i]') ||
+          document.querySelector('div.ql-editor[contenteditable="true"]'),
+        send: () => geminiSendButton(),
+        stop: () => geminiStopButton(),
+        composer: () => geminiStopButton() || geminiSendButton(),
+        lastMessage: () => lastOf(document.querySelectorAll(
+          'model-response, message-content, [data-testid*="response"], .response-container'
+        )),
       },
       {
         id: 'generic',

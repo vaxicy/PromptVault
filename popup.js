@@ -5250,7 +5250,10 @@ container.querySelectorAll('.prompt-card-action.delete').forEach(btn => {
     const stepTimeout = document.getElementById('setting-step-timeout');
     if (stepTimeout) stepTimeout.value = String(automation.stepTimeoutMin || 3);
     const injectMode = document.getElementById('setting-inject-mode');
-    if (injectMode) injectMode.value = automation.injectMode === 'chatgpt' ? 'chatgpt' : 'all';
+    if (injectMode) {
+      const savedMode = automation.injectMode;
+      injectMode.value = (savedMode === 'chatgpt' || savedMode === 'supported') ? 'supported' : 'all';
+    }
 
     // Load drag-to-reorder (defaults to on)
     enableDragSort = settings.enableDragSort !== false;
@@ -5296,7 +5299,7 @@ container.querySelectorAll('.prompt-card-action.delete').forEach(btn => {
       scratchAutoSave: document.getElementById('setting-scratch-autosave')?.checked ?? true,
       removeAfterInsert: document.getElementById('setting-remove-after-insert')?.checked ?? true,
       stepTimeoutMin: Number(document.getElementById('setting-step-timeout')?.value) || 3,
-      injectMode: document.getElementById('setting-inject-mode')?.value === 'chatgpt' ? 'chatgpt' : 'all',
+      injectMode: document.getElementById('setting-inject-mode')?.value === 'supported' ? 'supported' : 'all',
     };
 
     // Detect what changed

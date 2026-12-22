@@ -15,6 +15,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
     const PANEL_BUILD = 'panel-6 (1.4.7)';
 
     const CHATGPT_HOST_RE = /(chatgpt\.com|chat\.openai\.com|openai\.com)$/i;
+    const GEMINI_HOST_RE = /(^|\.)gemini\.google\.com$/i;
 
     /**
      * Is this a ChatGPT page?
@@ -37,7 +38,24 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       }
     }
 
-    let isChatGptHost = isChatGptPage();
+    function isGeminiPage() {
+      try {
+        const host = String(location.hostname || '').toLowerCase();
+        if (GEMINI_HOST_RE.test(host)) return true;
+        if (host.includes('gemini') && host.includes('google')) return true;
+        return Boolean(document.querySelector(
+          'model-response, message-content, div[contenteditable="true"][role="textbox"]'
+        )) && host.includes('google');
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function isSupportedPage() {
+      return isChatGptPage() || isGeminiPage();
+    }
+
+    let isChatGptHost = isSupportedPage();
     let canAutoSend = isChatGptHost;   // same check, clearer name for the UI
 
     const STR = {
@@ -519,13 +537,13 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         waitForReply: a.waitForReply !== false,
         clearScratchAfterRun: a.clearScratchAfterRun !== false,
         stepTimeoutMin: Number(a.stepTimeoutMin) || 3,
-        injectMode: a.injectMode === 'chatgpt' ? 'chatgpt' : 'all',
+        injectMode: (a.injectMode === 'chatgpt' || a.injectMode === 'supported') ? 'supported' : 'all',
         autoIncrementCopy: a.autoIncrementCopy !== false,
         showScratchCount: a.showScratchCount !== false,
         scratchAutoSave: a.scratchAutoSave !== false,
         removeAfterInsert: a.removeAfterInsert !== false,
       };
-      isChatGptHost = isChatGptPage();
+      isChatGptHost = isSupportedPage();
       canAutoSend = isChatGptHost;
       state.autoSend = state.automation.autoSend;
       state.waitReply = state.automation.waitForReply;
@@ -1810,12 +1828,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       if (host) return;
       await loadAutomation();
       if (!state.automation.panel) return;   // disabled in Settings
-      if (state.automation.injectMode === 'chatgpt' && !isChatGptHost) return;
+      if (state.automation.injectMode === 'supported' && !isChatGptHost) return;
 
       // The composer may render a moment after the extension boots: re-check
       // once so auto-send is not permanently disabled on a slow page.
       setTimeout(() => {
-        if (canAutoSend || !isChatGptPage()) return;
+        if (canAutoSend || !isSupportedPage()) return;
         canAutoSend = true;
         isChatGptHost = true;
         state.autoSend = state.automation.autoSend;
@@ -2058,7 +2076,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
 
           // Master switch off, or narrowed to one site: drop the panel here
           const shouldHide = !automation.panel
-            || (automation.injectMode === 'chatgpt' && !isChatGptHost);
+            || (automation.injectMode === 'supported' && !isChatGptHost);
           if (shouldHide) {
             if (runner && runner.isRunning()) runner.stop();
             if (host) {
@@ -2086,7 +2104,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       if (e.code !== 'KeyS' && String(e.key).toLowerCase() !== 's') return;
       e.preventDefault();
       if (state.automation && (state.automation.panel === false
-          || (state.automation.injectMode === 'chatgpt' && !isChatGptHost))) return;
+          || (state.automation.injectMode === 'supported' && !isChatGptHost))) return;
       if (!host) mount();
       else onAction('open');
     });
