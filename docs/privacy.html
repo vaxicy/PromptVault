@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PromptVault 隐私政策 / Privacy Policy</title>
+  <title>PromptVault Privacy Policy | 隐私政策</title>
   <style>
     :root {
       color-scheme: light;
@@ -44,11 +44,31 @@
       background: var(--accent-soft);
       border-radius: 8px;
     }
-    .lang {
-      margin-top: 40px;
-      padding-top: 24px;
-      border-top: 1px solid var(--line);
+    .lang-tabs {
+      display: flex;
+      gap: 6px;
+      margin: 0 0 28px;
+      border-bottom: 1px solid var(--line);
     }
+    .lang-tab {
+      appearance: none;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font: inherit;
+      font-weight: 600;
+      padding: 10px 16px;
+      border-radius: 8px 8px 0 0;
+    }
+    .lang-tab:hover { color: var(--ink); background: #f6f8fb; }
+    .lang-tab.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+    .lang-content { display: none; }
+    .lang-content.active { display: block; }
     code {
       padding: 2px 5px;
       border-radius: 4px;
@@ -58,86 +78,100 @@
     }
     ul { padding-left: 22px; }
     a { color: var(--accent); }
-    footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
+    footer {
+      margin-top: 36px;
+      padding-top: 18px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 13px;
+    }
     @media (max-width: 600px) {
       body { padding: 16px 10px 40px; }
       main { padding: 24px 20px; border-radius: 12px; }
       h1 { font-size: 23px; }
+      .lang-tab { padding: 9px 12px; }
     }
   </style>
 </head>
 <body>
 <main>
-  <h1>PromptVault 隐私政策</h1>
-  <p class="meta">生效日期：2026 年 12 月 22 日 · 最后更新：2026 年 12 月 22 日</p>
+  <nav class="lang-tabs" role="tablist" aria-label="Language switcher">
+    <button type="button" class="lang-tab active" id="tab-zh" role="tab" aria-selected="true" aria-controls="policy-zh" data-lang="zh">中文</button>
+    <button type="button" class="lang-tab" id="tab-en" role="tab" aria-selected="false" aria-controls="policy-en" data-lang="en">English</button>
+  </nav>
 
-  <div class="note">
-    <strong>简要说明：</strong>PromptVault 是一款本地运行的提示词管理工具。它不要求账号，不连接开发者服务器，不上传提示词、网页内容、浏览记录或个人信息。用户创建的数据仅保存在当前浏览器的本地存储中。
-  </div>
+  <section class="lang-content active" id="policy-zh" role="tabpanel" aria-labelledby="tab-zh" data-lang="zh" lang="zh-CN">
+    <h1>PromptVault 隐私政策</h1>
+    <p class="meta">生效日期：2026 年 12 月 22 日 · 最后更新：2026 年 12 月 22 日</p>
 
-  <h2>1. 适用范围</h2>
-  <p>本政策适用于 PromptVault Chrome 扩展程序及其网页内执行面板。安装或使用扩展，即表示你理解本政策所述的数据处理方式。</p>
+    <div class="note">
+      <strong>简要说明：</strong>PromptVault 是一款本地运行的提示词管理工具。它不要求账号，不连接开发者服务器，不上传提示词、网页内容、浏览记录或个人信息。用户创建的数据仅保存在当前浏览器的本地存储中。
+    </div>
 
-  <h2>2. 扩展处理的数据</h2>
-  <h3>2.1 用户主动创建并保存在本地的数据</h3>
-  <p>扩展使用 Chrome 提供的本地存储能力保存以下数据，用于提供提示词管理功能：</p>
-  <ul>
-    <li>提示词标题、正文、文件夹、标签、排序和置顶状态</li>
-    <li>使用次数、最近使用记录、主题和界面设置</li>
-    <li>多份临时清单、清单名称、条目内容和本地备份</li>
-    <li>导入导出所需的本地数据副本</li>
-  </ul>
-  <p>这些数据保存在你的浏览器中，不会自动上传。你可以通过删除条目、清空清单、清除扩展数据或卸载扩展来移除它们。</p>
+    <h2>1. 适用范围</h2>
+    <p>本政策适用于 PromptVault Chrome 扩展程序及其网页内执行面板。安装或使用扩展，即表示你理解本政策所述的数据处理方式。</p>
 
-  <h3>2.2 用户主动操作时临时读取的页面信息</h3>
-  <p>为了把提示词插入当前页面并支持顺序执行，扩展会在你主动点击「插入」「开始执行」等操作时，临时读取当前标签页中的必要信息：</p>
-  <ul>
-    <li>当前页面的输入框，用于写入提示词内容</li>
-    <li>当前对话页面最后一条回复的状态，用于判断回复是否结束并进入下一步</li>
-    <li>右键菜单操作时选中的文本，用于保存为提示词</li>
-  </ul>
-  <p>这些数据仅用于完成当前操作。扩展不会在后台静默读取网页内容，也不会保存网页正文、账号密码、Cookie 或浏览历史。</p>
+    <h2>2. 扩展处理的数据</h2>
+    <h3>2.1 用户主动创建并保存在本地的数据</h3>
+    <p>扩展使用 Chrome 提供的本地存储能力保存以下数据，用于提供提示词管理功能：</p>
+    <ul>
+      <li>提示词标题、正文、文件夹、标签、排序和置顶状态</li>
+      <li>使用次数、最近使用记录、主题和界面设置</li>
+      <li>多份临时清单、清单名称、条目内容和本地备份</li>
+      <li>导入导出所需的本地数据副本</li>
+    </ul>
+    <p>这些数据保存在你的浏览器中，不会自动上传。你可以通过删除条目、清空清单、清除扩展数据或卸载扩展来移除它们。</p>
 
-  <h2>3. 数据使用目的</h2>
-  <p>扩展处理上述数据仅用于以下目的：</p>
-  <ul>
-    <li>保存、整理、搜索、复制和插入用户自己的提示词</li>
-    <li>在 ChatGPT、Gemini 等支持的页面中填入提示词并按用户设置发送</li>
-    <li>按顺序执行提示词清单，判断回复是否完成</li>
-    <li>记住用户的界面设置和本地偏好</li>
-    <li>在清单数据异常丢失时，从本地备份恢复用户数据</li>
-  </ul>
+    <h3>2.2 用户主动操作时临时读取的页面信息</h3>
+    <p>为了把提示词插入当前页面并支持顺序执行，扩展会在你主动点击「插入」「开始执行」等操作时，临时读取当前标签页中的必要信息：</p>
+    <ul>
+      <li>当前页面的输入框，用于写入提示词内容</li>
+      <li>当前对话页面最后一条回复的状态，用于判断回复是否结束并进入下一步</li>
+      <li>右键菜单操作时选中的文本，用于保存为提示词</li>
+    </ul>
+    <p>这些数据仅用于完成当前操作。扩展不会在后台静默读取网页内容，也不会保存网页正文、账号密码、Cookie 或浏览历史。</p>
 
-  <h2>4. 数据上传与共享</h2>
-  <p>PromptVault 不连接开发者服务器，不上传用户数据，不提供云同步，也不使用广告、统计或分析服务。</p>
-  <p>扩展不会出售、出租或与第三方共享你的提示词或页面数据。你插入的文本会出现在你正在使用的网站输入框中；该网站会按其自身隐私政策处理你输入的内容。</p>
-  <p>扩展内如有可选的捐赠入口，只有你主动点击后才会打开外部支付网站；扩展本身不会向该网站自动发送你的提示词或页面数据。</p>
+    <h2>3. 数据使用目的</h2>
+    <p>扩展处理上述数据仅用于以下目的：</p>
+    <ul>
+      <li>保存、整理、搜索、复制和插入用户自己的提示词</li>
+      <li>在 ChatGPT、Gemini 等支持的页面中填入提示词并按用户设置发送</li>
+      <li>按顺序执行提示词清单，判断回复是否完成</li>
+      <li>记住用户的界面设置和本地偏好</li>
+      <li>在清单数据异常丢失时，从本地备份恢复用户数据</li>
+    </ul>
 
-  <h2>5. 权限说明</h2>
-  <ul>
-    <li><code>storage</code>：仅在本地保存提示词、设置、清单和备份。</li>
-    <li><code>contextMenus</code>：提供右键菜单，把选中文本保存为提示词或打开选择器。</li>
-    <li><code>notifications</code>：显示本地操作结果通知，不用于广告。</li>
-    <li><code>scripting</code>：仅在你主动点击插入或执行时，向当前标签页临时注入扩展内置脚本。</li>
-    <li><code>&lt;all_urls&gt;</code>：因为执行面板可配置为在任意网站显示，并且提示词可能插入到任意页面的输入框；所有注入和读取都由用户主动操作触发。你也可以在设置中把面板限制为「仅 ChatGPT」「仅 Gemini」或「仅 ChatGPT 和 Gemini」。</li>
-  </ul>
+    <h2>4. 数据上传与共享</h2>
+    <p>PromptVault 不连接开发者服务器，不上传用户数据，不提供云同步，也不使用广告、统计或分析服务。</p>
+    <p>扩展不会出售、出租或与第三方共享你的提示词或页面数据。你插入的文本会出现在你正在使用的网站输入框中；该网站会按其自身隐私政策处理你输入的内容。</p>
+    <p>扩展内如有可选的捐赠入口，只有你主动点击后才会打开外部支付网站；扩展本身不会向该网站自动发送你的提示词或页面数据。</p>
 
-  <h2>6. 数据保留与删除</h2>
-  <p>本地数据会一直保留，直到你主动删除相关内容、清除扩展数据或卸载扩展。为防数据意外丢失，临时清单可能保留一份本地备份；删除清单或清除扩展数据会移除对应备份。</p>
+    <h2>5. 权限说明</h2>
+    <ul>
+      <li><code>storage</code>：仅在本地保存提示词、设置、清单和备份。</li>
+      <li><code>contextMenus</code>：提供右键菜单，把选中文本保存为提示词或打开选择器。</li>
+      <li><code>notifications</code>：显示本地操作结果通知，不用于广告。</li>
+      <li><code>scripting</code>：仅在你主动点击插入或执行时，向当前标签页临时注入扩展内置脚本。</li>
+      <li><code>&lt;all_urls&gt;</code>：因为执行面板可配置为在任意网站显示，并且提示词可能插入到任意页面的输入框；所有注入和读取都由用户主动操作触发。你也可以在设置中把面板限制为「仅 ChatGPT」「仅 Gemini」或「仅 ChatGPT 和 Gemini」。</li>
+    </ul>
 
-  <h2>7. 安全</h2>
-  <p>PromptVault 的数据处理主要发生在你的浏览器本地。扩展不建立用户账户，不收集用于识别个人身份的信息。请自行保管浏览器配置文件和设备访问权限。</p>
+    <h2>6. 数据保留与删除</h2>
+    <p>本地数据会一直保留，直到你主动删除相关内容、清除扩展数据或卸载扩展。为防数据意外丢失，临时清单可能保留一份本地备份；删除清单或清除扩展数据会移除对应备份。</p>
 
-  <h2>8. 儿童隐私</h2>
-  <p>PromptVault 不面向 13 岁以下儿童，也不会有意收集儿童个人信息。</p>
+    <h2>7. 安全</h2>
+    <p>PromptVault 的数据处理主要发生在你的浏览器本地。扩展不建立用户账户，不收集用于识别个人身份的信息。请自行保管浏览器配置文件和设备访问权限。</p>
 
-  <h2>9. 政策更新</h2>
-  <p>如果未来扩展增加新的数据处理方式，我们会先更新本政策，并在扩展或商店页面中作出明确说明。</p>
+    <h2>8. 儿童隐私</h2>
+    <p>PromptVault 不面向 13 岁以下儿童，也不会有意收集儿童个人信息。</p>
 
-  <h2>10. 联系方式</h2>
-  <p>如有隐私相关问题，请通过 GitHub 仓库 Issues 联系开发者：<a href="https://github.com/vaxicy/PromptVault/issues" target="_blank" rel="noopener">https://github.com/vaxicy/PromptVault/issues</a></p>
+    <h2>9. 政策更新</h2>
+    <p>如果未来扩展增加新的数据处理方式，我们会先更新本政策，并在扩展或商店页面中作出明确说明。</p>
 
-  <div class="lang">
+    <h2>10. 联系方式</h2>
+    <p>如有隐私相关问题，请通过 GitHub 仓库 Issues 联系开发者：<a href="https://github.com/vaxicy/PromptVault/issues" target="_blank" rel="noopener">https://github.com/vaxicy/PromptVault/issues</a></p>
+  </section>
+
+  <section class="lang-content" id="policy-en" role="tabpanel" aria-labelledby="tab-en" data-lang="en" lang="en">
     <h1>Privacy Policy</h1>
     <p class="meta">Effective date: December 22, 2026 · Last updated: December 22, 2026</p>
 
@@ -205,9 +239,44 @@
 
     <h2>10. Contact</h2>
     <p>For privacy questions, please use the GitHub repository issues: <a href="https://github.com/vaxicy/PromptVault/issues" target="_blank" rel="noopener">https://github.com/vaxicy/PromptVault/issues</a></p>
-  </div>
+  </section>
 
   <footer>PromptVault · Local-first prompt management</footer>
 </main>
+
+<script>
+(function () {
+  const STORAGE_KEY = 'promptvault_privacy_lang';
+  const tabs = document.querySelectorAll('.lang-tab');
+  const panels = document.querySelectorAll('.lang-content');
+  const html = document.documentElement;
+
+  function detectDefaultLang() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved === 'en' || saved === 'zh') return saved;
+    } catch (e) { /* storage may be disabled */ }
+    const browser = (navigator.language || navigator.userLanguage || 'en').toLowerCase();
+    return browser.startsWith('zh') ? 'zh' : 'en';
+  }
+
+  function switchLang(lang) {
+    const next = lang === 'en' ? 'en' : 'zh';
+    html.lang = next === 'zh' ? 'zh-CN' : 'en';
+    tabs.forEach(tab => {
+      const active = tab.dataset.lang === next;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    panels.forEach(panel => {
+      panel.classList.toggle('active', panel.dataset.lang === next);
+    });
+    try { localStorage.setItem(STORAGE_KEY, next); } catch (e) { /* ignore */ }
+  }
+
+  tabs.forEach(tab => tab.addEventListener('click', () => switchLang(tab.dataset.lang)));
+  switchLang(detectDefaultLang());
+})();
+</script>
 </body>
 </html>
