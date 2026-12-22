@@ -55,8 +55,16 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       return isChatGptPage() || isGeminiPage();
     }
 
-    let isChatGptHost = isSupportedPage();
-    let canAutoSend = isChatGptHost;   // same check, clearer name for the UI
+    /** Single source of truth for whether the in-page panel may appear. */
+    function isPanelAllowed() {
+      const mode = state.automation && state.automation.injectMode;
+      if (mode === 'chatgpt') return isChatGptPage();
+      if (mode === 'gemini') return isGeminiPage();
+      if (mode === 'supported') return isSupportedPage();
+      return true;   // 'all' and any legacy value
+    }
+
+    let canAutoSend = isSupportedPage();   // used for the auto-send status log
 
     const STR = {
       zh: {
@@ -236,7 +244,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         waitForReply: true,
         clearScratchAfterRun: true,
         stepTimeoutMin: 3,
-        injectMode: 'all',   // 'all' | 'chatgpt'
+        injectMode: 'all',   // 'all' | 'chatgpt' | 'gemini' | 'supported'
         autoIncrementCopy: true,
         showScratchCount: true,
         scratchAutoSave: true,
@@ -537,13 +545,13 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
         waitForReply: a.waitForReply !== false,
         clearScratchAfterRun: a.clearScratchAfterRun !== false,
         stepTimeoutMin: Number(a.stepTimeoutMin) || 3,
-        injectMode: (a.injectMode === 'chatgpt' || a.injectMode === 'supported') ? 'chatgpt' : 'all',
+        injectMode: (a.injectMode === 'chatgpt' || a.injectMode === 'gemini'
+          || a.injectMode === 'supported') ? a.injectMode : 'all',
         autoIncrementCopy: a.autoIncrementCopy !== false,
         showScratchCount: a.showScratchCount !== false,
         scratchAutoSave: a.scratchAutoSave !== false,
         removeAfterInsert: a.removeAfterInsert !== false,
       };
-      isChatGptHost = isChatGptPage();
       canAutoSend = isSupportedPage();
       state.autoSend = state.automation.autoSend;
       state.waitReply = state.automation.waitForReply;
@@ -1828,13 +1836,12 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       if (host) return;
       await loadAutomation();
       if (!state.automation.panel) return;   // disabled in Settings
-      if (state.automation.injectMode === 'chatgpt' && !isChatGptHost) return;
+      if (!isPanelAllowed()) return;
 
       // The composer may render a moment after the extension boots: re-check
       // once so auto-send is not permanently disabled on a slow page.
       setTimeout(() => {
-        if (isChatGptHost || !isChatGptPage()) return;
-        isChatGptHost = true;
+        if (canAutoSend || !isSupportedPage()) return;
         canAutoSend = true;
         state.autoSend = state.automation.autoSend;
         if (panel && !panel.classList.contains('hidden') && state.view === 'list') renderList();
@@ -2075,8 +2082,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
           const runner = window.PromptVaultSeriesRunner;
 
           // Master switch off, or narrowed to one site: drop the panel here
-          const shouldHide = !automation.panel
-            || (automation.injectMode === 'chatgpt' && !isChatGptHost);
+          const shouldHide = !automation.panel || !isPanelAllowed();
           if (shouldHide) {
             if (runner && runner.isRunning()) runner.stop();
             if (host) {
@@ -2103,8 +2109,7 @@ if (typeof window.PromptVaultPanel === 'undefined' && window.top === window.self
       // e.code is layout independent: Alt+Shift+S yields "ß" on some layouts
       if (e.code !== 'KeyS' && String(e.key).toLowerCase() !== 's') return;
       e.preventDefault();
-      if (state.automation && (state.automation.panel === false
-          || (state.automation.injectMode === 'chatgpt' && !isChatGptHost))) return;
+      if (state.automation && (state.automation.panel === false || !isPanelAllowed())) return;
       if (!host) mount();
       else onAction('open');
     });
